@@ -46,10 +46,10 @@ from grid_generator import setup_grid
 GRID_SIZE = 30
 
 K_values = [1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 15, 20]
-A_values = [0.005, 0.01, 0.02, 0.03, 0.05, 0.075, 0.1, 0.2, 0.5, 1, 2]
+A_values = [0.2] # the best value of alpha
 
 K = 15 # radius for type a
-A = 3 # alpha value for type b
+A = 0.2 # alpha value for type b
 COST = 1 # cost per step
 TOTAL_COST = 0
 SCANS = 0
@@ -106,36 +106,6 @@ def euclidean_distance(cell1, cell2):
     r2, c2 = cell2
 
     return math.sqrt((r2 - r1)**2 + (c2 - c1)**2)
-
-# this detector will ping when the bot we are looking for is in radius of K 
-def type1_detector(curr_locator_bot):
-    global TOTAL_COST, SCANS
-    cells = []
-    r, c = curr_locator_bot
-    TOTAL_COST += COST * 0.5
-    SCANS += 1
-
-    if(curr_locator_bot == init_lost_bot):
-        return (0, [])
-    
-    min_row = r - K if (r - K >= 0) else 0
-    max_row = r + K if (r + K < GRID_SIZE) else GRID_SIZE - 1 
-
-    min_col =  c - K if (c - K >= 0) else 0
-    max_col = c + K if (c + K < GRID_SIZE) else GRID_SIZE - 1 
-    
-    for i in range(min_row, max_row + 1):
-        for j in range(min_col, max_col + 1):
-            if (grid[i][j] != '*') and ((i, j) not in impossible_cells):
-                cells.append((i, j))
-
-    for cell in cells:
-        r1, c1 = cell
-        if(grid[r1][c1] == 'l'):
-            return (1, cells)
-    
-    return (-1, cells)
-
 
 
 def type2_detector(curr_locator_bot):
@@ -245,30 +215,6 @@ def update_possible(possible_cells, ping):
     impossible_cells.update(ping[1])
     return possible_cells - set(ping[1])
 
-def run_type1(init_locator_bot):
-    global TOTAL_COST
-
-    possible_cells = set(open_positions())
-
-    ping = type1_detector(init_locator_bot)
-
-    while (ping[0] != 0):
-        possible_cells.discard(init_locator_bot)   
-        possible_cells = update_possible(possible_cells, ping)
-
-        if not possible_cells:
-            print("No possible cells left")
-            break
-
-        picked = nearest_cell(init_locator_bot, possible_cells)
-
-        dist = distance_between_cells(init_locator_bot, picked)
-        TOTAL_COST += COST * dist
-        init_locator_bot = picked
-
-        ping = type1_detector(picked)
-
-    return TOTAL_COST
 
 def run_type2(init_locator_bot):
     global TOTAL_COST, SCANS
@@ -295,102 +241,9 @@ def run_type2(init_locator_bot):
     SCANS += 1
     return TOTAL_COST
 
-def run_type1_improved(init_locator_bot):
-    global TOTAL_COST
-
-    possible_cells = set(open_positions())
-
-    ping = type1_detector(init_locator_bot)
-
-    while (ping[0] != 0):
-        possible_cells.discard(init_locator_bot)  
-        was_ping = (ping[0] == 1)
-        possible_cells = update_possible(possible_cells, ping)
-
-        if not possible_cells:
-            print("No possible cells left")
-            break
-
-        min_dist = min(distance_between_cells(init_locator_bot, cell)
-            for cell in possible_cells
-        )
-        nearest_cells = [cell for cell in possible_cells
-            if distance_between_cells(init_locator_bot, cell) == min_dist
-        ]
-
-        if was_ping and len(possible_cells) > 1:
-            edge_cells = find_edges(init_locator_bot)
-            candidates = list(set(edge_cells + nearest_cells))
-
-            picked = max(
-                candidates,
-                key=lambda cell: calculate_score(
-                    init_locator_bot, cell, possible_cells
-                )
-            )
-
-            if (calculate_score(init_locator_bot, picked, possible_cells) <= 0):
-                picked = random.choice(nearest_cells)
-        else:
-            picked = random.choice(nearest_cells)
-
-        dist = distance_between_cells(init_locator_bot, picked)
-        TOTAL_COST += COST * dist
-        init_locator_bot = picked
-
-        ping = type1_detector(picked)
-
-    return TOTAL_COST
 
 # question 6 (movement is free): scan from the cell that is expected to rule out
 # the most possible cells, wherever it is on the ship
-def run_type1_free(init_locator_bot):
-    cells = open_positions()
-    rows = np.array([r for r, c in cells])
-    cols = np.array([c for r, c in cells])
-
-    possible_cells = set(cells)
-
-    ping = type1_detector(init_locator_bot)
-
-    while (ping[0] != 0):
-        possible_cells.discard(init_locator_bot)   # not found here
-        possible_cells = update_possible(possible_cells, ping)
-
-        if not possible_cells:
-            print("No possible cells left")
-            break
-
-        if (len(possible_cells) == 1):
-            picked = next(iter(possible_cells))
-        else:
-            # count how many possible cells are inside the square of every cell at once,
-            # using a 2D running total (prefix sum) of the possible cells
-            mask = np.zeros((GRID_SIZE + 1, GRID_SIZE + 1))
-            for r, c in possible_cells:
-                mask[r + 1][c + 1] = 1
-            prefix = mask.cumsum(0).cumsum(1)
-
-            r0 = np.clip(rows - K, 0, GRID_SIZE - 1)
-            r1 = np.clip(rows + K, 0, GRID_SIZE - 1) + 1
-            c0 = np.clip(cols - K, 0, GRID_SIZE - 1)
-            c1 = np.clip(cols + K, 0, GRID_SIZE - 1) + 1
-            inside = prefix[r1, c1] - prefix[r0, c1] - prefix[r1, c0] + prefix[r0, c0]
-
-            # same expected-eliminated formula as calculate_score, for every cell at once
-            total = len(possible_cells)
-            outside = total - inside
-            is_possible = np.array([cell in possible_cells for cell in cells])
-            score = np.where(is_possible,
-                             total - ((inside - 1)**2 + outside**2) / total,
-                             2 * inside * outside / total)
-            best = np.flatnonzero(score == score.max()).tolist()
-            picked = cells[random.choice(best)]
-
-        init_locator_bot = picked   # moving is free, so no move cost
-        ping = type1_detector(init_locator_bot)
-
-    return SCANS
 
 # instead of traveling to the cell with high prob, travel to the one which is near and run the detector more than one time in the start so that we can have 
 #  better estimate in the start. ONce we have more data we can travel more, and we can do less detector operation 
@@ -552,29 +405,6 @@ if __name__ == "__main__":
     start_time = time.perf_counter()
 
 
-    # ---- Type A: loop over K (alpha does not affect Type A) ----
-    a_strategies = [('Baseline A', run_type1), ('Our A', run_type1_improved), ('Free-move A', run_type1_free)]
-    a_cost = {name: [] for name, _ in a_strategies}    # a_cost[name][i] = list of costs at K_values[i]
-    a_scans = {name: [] for name, _ in a_strategies}   # same, but number of scans
-
-    for K in K_values:
-        costs = {name: [] for name, _ in a_strategies}
-        scans = {name: [] for name, _ in a_strategies}
-        for t in range(NUM_TRIALS_A):
-            start = new_trial()   # same ship and start for all strategies
-            for name, strategy in a_strategies:
-                cost, n_scans = run_strategy(strategy, start)
-                costs[name].append(cost)
-                scans[name].append(n_scans)
-        for name, _ in a_strategies:
-            a_cost[name].append(costs[name])
-            a_scans[name].append(scans[name])
-        print(f'K = {K}: '
-              f'cost Baseline A {mean_and_error(costs["Baseline A"])[0]:.1f}, Our A {mean_and_error(costs["Our A"])[0]:.1f} | '
-              f'scans Baseline A {mean_and_error(scans["Baseline A"])[0]:.1f}, Our A {mean_and_error(scans["Our A"])[0]:.1f}, '
-              f'Free-move A {mean_and_error(scans["Free-move A"])[0]:.1f}')
-
-    # ---- Type B: loop over alpha (K does not affect Type B) ----
     b_strategies = [('Baseline B', run_type2), ('Our B', run_type2_improved), ('Free-move B', run_type2_free)]
     b_cost = {name: [] for name, _ in b_strategies}
     b_scans = {name: [] for name, _ in b_strategies}
@@ -596,38 +426,7 @@ if __name__ == "__main__":
               f'scans Baseline B {mean_and_error(scans["Baseline B"])[0]:.1f}, Our B {mean_and_error(scans["Our B"])[0]:.1f}, '
               f'Free-move B {mean_and_error(scans["Free-move B"])[0]:.1f}')
 
-    # Q3: cost vs K
-    plot_lines(K_values, {n: a_cost[n] for n in ['Baseline A', 'Our A']},
-               'K (detector radius)', 'Average discovery cost',
-               f'Type A: cost vs K (D = {GRID_SIZE}, {NUM_TRIALS_A} trials per K)', 'q3_cost_vs_k.png')
-
-    # Q4: cost vs alpha (log scale so the small alphas are readable)
-    plot_lines(A_values, {n: b_cost[n] for n in ['Baseline B', 'Our B']},
-               'Alpha', 'Average discovery cost',
-               f'Type B: cost vs alpha (D = {GRID_SIZE}, {NUM_TRIALS_B} trials per alpha)', 'q4_cost_vs_alpha.png', log_x=True)
-
-    # Q5: each detector at its best setting (best K / best alpha for our strategies)
-    best_k = min(range(len(K_values)), key=lambda i: mean_and_error(a_cost['Our A'][i])[0])
-    best_a = min(range(len(A_values)), key=lambda i: mean_and_error(b_cost['Our B'][i])[0])
-    plot_bars(['Baseline A', 'Our A', 'Baseline B', 'Our B'],
-              [a_cost['Baseline A'][best_k], a_cost['Our A'][best_k], b_cost['Baseline B'][best_a], b_cost['Our B'][best_a]],
-              'Average discovery cost',
-              f'Best settings: K = {K_values[best_k]}, alpha = {A_values[best_a]}', 'q5_best_comparison.png')
-
-    # Q6: movement is free, only scans count
-    plot_lines(K_values, a_scans, 'K (detector radius)', 'Average number of scans',
-               f'Type A, movement free: scans vs K (D = {GRID_SIZE})', 'q6_scans_vs_k.png')
-    plot_lines(A_values, b_scans, 'Alpha', 'Average number of scans',
-               f'Type B, movement free: scans vs alpha (D = {GRID_SIZE})', 'q6_scans_vs_alpha.png', log_x=True)
-
-    # Q6: which detector wins when tuned optimally (best K / best alpha for the free-move strategies)
-    best_k_free = min(range(len(K_values)), key=lambda i: mean_and_error(a_scans['Free-move A'][i])[0])
-    best_a_free = min(range(len(A_values)), key=lambda i: mean_and_error(b_scans['Free-move B'][i])[0])
-    plot_bars(['Free-move A', 'Free-move B'],
-              [a_scans['Free-move A'][best_k_free], b_scans['Free-move B'][best_a_free]],
-              'Average number of scans',
-              f'Movement free, best settings: K = {K_values[best_k_free]}, alpha = {A_values[best_a_free]}',
-              'q6_best_comparison.png')
+    
 
 
     end_time = time.perf_counter()
