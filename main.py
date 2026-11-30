@@ -31,6 +31,7 @@ A = 0.2 # alpha value for type b
 COST = 1 # cost per step
 TOTAL_COST = 0
 SCANS = 0
+move_history = []
 
 NUM_TRIALS_B = 2   # trials per alpha
 
@@ -215,6 +216,7 @@ def next_move(cell1, cell2): # gievn current position and position of losted bot
 def run_type2(init_locator_bot):
     global TOTAL_COST, SCANS, MOVES
 
+    move_history.append({'position': init_locator_bot, 'probabilities': cells_to_probs.copy(), 'result': None})
 
     while init_locator_bot != init_lost_bot:
 
@@ -236,14 +238,14 @@ def run_type2(init_locator_bot):
         TOTAL_COST += COST * 1
 
         MOVES += 1
-        print(f'took one step and total is {MOVES}')
 
         init_locator_bot = next_best_cell
-
+        move_history.append({'position': init_locator_bot, 'probabilities': cells_to_probs.copy(), 'result': result})
+    
     # the final scan on LostBot's cell that says "found"
     TOTAL_COST += COST * 0.5
     SCANS += 1
-    
+
     return TOTAL_COST
 
 
@@ -254,13 +256,15 @@ def run_type2(init_locator_bot):
 #  better estimate in the start. ONce we have more data we can travel more, and we can do less detector operation 
 
 def run_type2_improved(init_locator_bot):
-    global TOTAL_COST, SCANS
+    global TOTAL_COST, SCANS, MOVES
 
     if(init_locator_bot != init_lost_bot):
         # initially do two additional readings
         for i in range(2):
             result = type2_detector(init_locator_bot)
             count_probability(init_locator_bot, result)
+    
+    move_history.append({'position': init_locator_bot, 'probabilities': cells_to_probs.copy(), 'result': None})
 
     while init_locator_bot != init_lost_bot:
 
@@ -284,9 +288,10 @@ def run_type2_improved(init_locator_bot):
         # dist = distance_between_cells(init_locator_bot, best_cell)
         TOTAL_COST += COST * 1
         MOVES += 1
-        print(f'took one step and total is {MOVES}')
 
         init_locator_bot = next_best_cell
+        move_history.append({'position': init_locator_bot, 'probabilities': cells_to_probs.copy(), 'result': result})
+    
     # the final scan on LostBot's cell that says "found"
     SCANS += 1
     TOTAL_COST += COST * 0.5
@@ -313,6 +318,8 @@ def run_type2_free(init_locator_bot, num_candidates=200):
     coords = np.array(cells, dtype=float)
     scanned = set()
 
+    move_history.append({
+        'position': init_locator_bot, 'probabilities': cells_to_probs.copy(), 'result': None})
     while init_locator_bot != init_lost_bot:
         result = type2_detector(init_locator_bot)
         count_probability(init_locator_bot, result)
@@ -338,7 +345,7 @@ def run_type2_free(init_locator_bot, num_candidates=200):
         
         best = np.flatnonzero(expected_entropy == expected_entropy.min()).tolist()
         init_locator_bot = cells[cand[random.choice(best)]]   # moving is free, so no move cost
-
+        move_history.append({'position': init_locator_bot, 'probabilities': cells_to_probs.copy(), 'result': result})
     # the final scan on LostBot's cell that says "found"
     SCANS += 1
     TOTAL_COST += COST * 0.5
@@ -359,9 +366,10 @@ def new_trial():
 
 # reset everything one run needs, run the strategy, and return (total cost, number of scans)
 def run_strategy(strategy, init_locator_bot):
-    global TOTAL_COST, SCANS, cells_to_probs, impossible_cells
+    global TOTAL_COST, SCANS, cells_to_probs, impossible_cells, move_history
     TOTAL_COST = 0
     SCANS = 0
+    move_history = []
     cells_to_probs = initial_probabilities()
     impossible_cells = set()
     strategy(init_locator_bot)
@@ -410,6 +418,108 @@ def plot_bars(labels, values, ylabel, title, filename):
     plt.close()
 
 
+def plot_movement(history, lost_bot, grid, title):
+
+    positions = [step['position'] for step in history]
+
+    plt.figure(figsize=(8, 8))
+
+    # Draw obstacles
+    obstacle_rows = []
+    obstacle_cols = []
+
+    for r in range(GRID_SIZE):
+        for c in range(GRID_SIZE):
+            if grid[r][c] == '*':
+                obstacle_rows.append(r)
+                obstacle_cols.append(c)
+
+    plt.scatter(obstacle_cols, obstacle_rows,
+                color='black', marker='s', label='Obstacles')
+
+    # Draw movement path
+    rows = [p[0] for p in positions]
+    cols = [p[1] for p in positions]
+
+    plt.plot(cols, rows, color='blue', marker='o',
+             markersize=4, label='LocatorBot path')
+
+    # Starting position
+    plt.scatter(cols[0], rows[0], color='green',
+                s=150, label='Start')
+
+    # LostBot position
+    plt.scatter(lost_bot[1], lost_bot[0], color='red',
+                marker='*', s=250, label='LostBot')
+
+    # Number each move
+    for i, (r, c) in enumerate(positions):
+        plt.text(c + 0.15, r + 0.15, str(i), fontsize=7)
+
+    plt.xlim(-1, GRID_SIZE)
+    plt.ylim(GRID_SIZE, -1)
+    plt.xticks(range(GRID_SIZE))
+    plt.yticks(range(GRID_SIZE))
+    plt.grid(alpha=0.2)
+    plt.xlabel('Column')
+    plt.ylabel('Row')
+    plt.title(title)
+    plt.legend()
+    plt.tight_layout()
+    plt.show()
+    
+def plot_actual_probability(history, lost_bot, title):
+
+    probabilities = [
+        step['probabilities'][lost_bot]
+        for step in history
+    ]
+
+    moves = range(len(probabilities))
+
+    plt.figure(figsize=(9, 5))
+
+    plt.plot(moves, probabilities, marker='o',
+             color='purple')
+
+    plt.xlabel('Move number')
+    plt.ylabel('Probability of actual LostBot position')
+    plt.title(title)
+
+    plt.ylim(0, 1)
+    plt.grid(alpha=0.3)
+    plt.tight_layout()
+    plt.show()
+
+def plot_probability_heatmap(history, move_number, title):
+
+    probabilities = history[move_number]['probabilities']
+
+    probability_grid = np.zeros((GRID_SIZE, GRID_SIZE))
+
+    for (r, c), prob in probabilities.items():
+        probability_grid[r][c] = prob
+
+    plt.figure(figsize=(9, 8))
+
+    plt.imshow(probability_grid, cmap='hot', interpolation='nearest')
+
+    plt.colorbar(label='Probability')
+
+    position = history[move_number]['position']
+
+    plt.scatter(position[1], position[0],
+                color='cyan', marker='x', s=150,
+                label='LocatorBot')
+
+    plt.xlabel('Column')
+    plt.ylabel('Row')
+    plt.title(title)
+    plt.legend()
+    plt.tight_layout()
+    plt.show()
+
+
 if __name__ == "__main__":
 
     start_time = time.perf_counter()
@@ -427,9 +537,13 @@ if __name__ == "__main__":
             start = new_trial()
             MOVES = 0
             print('new one starts here \n')
+            all_histories = {}
+
             for name, strategy in b_strategies:
 
                 cost, n_scans = run_strategy(strategy, start)
+                all_histories[name] = move_history.copy()
+
                 costs[name].append(cost)
                 scans[name].append(n_scans)
 
@@ -453,3 +567,30 @@ if __name__ == "__main__":
     print(f"Total runtime: {total_runtime:.2f} seconds")
     print(f"Total runtime: {total_runtime / 60:.2f} minutes")
     print("----------------------------")
+
+
+    for name, history in all_histories.items():
+
+        print(f"Plotting {name}")
+
+        plot_movement(
+            history,
+            init_lost_bot,
+            grid,
+            name + " - Movement"
+        )
+
+        plot_actual_probability(
+            history,
+            init_lost_bot,
+            name + " - Actual LostBot Probability"
+        )
+
+        # Show heatmaps at selected moves
+        for move in [0, 5, 10, 15]:
+            if move < len(history):
+                plot_probability_heatmap(
+                    history,
+                    move,
+                    name + f" - Probability at Move {move}"
+                )
