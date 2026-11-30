@@ -17,36 +17,14 @@ from grid_generator import setup_grid
 # netid: yp517
 
 
-
-# Who worked on what:
-
-# Yug:
-# Set up the ship generator from Project 1 and place LocatorBot and LostBot
-# Write the Type A detector and the possible-cells update
-# Write the Type B detector and the probability (Bayes) update
-# Implement Baseline A and Baseline B
-# Make the graphs with error bars
-# Write-up: Introduction and summary of results
-# Write-up: Choosing the range of k and α
-
-
-# Raj:
-# Design and implement our Type A and Type B strategy
-# Implement the free-movement versions of both strategies
-# Set up the experiments: same ship for all strategies, loops over k and α, multiple trials
-# Test, debug, and fix issues
-# Write-up: Knowledge base update rules for Type A and Type B
-# Write-up: Explaining our strategies
-# Write-up: Analyzing the Type A and Type B results
-# Write-up: Comparing the two detectors at their best settings
-
-
-# to run the code faster make GRID_SIZE, NUM_TRIALS_A and NUM_TRIALS_B smaller 
-
 GRID_SIZE = 30
 
 K_values = [1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 15, 20]
 A_values = [0.2] # the best value of alpha
+
+
+MOVES = 0
+
 
 K = 15 # radius for type a
 A = 0.2 # alpha value for type b
@@ -54,8 +32,7 @@ COST = 1 # cost per step
 TOTAL_COST = 0
 SCANS = 0
 
-NUM_TRIALS_A = 300   # trials per K
-NUM_TRIALS_B = 200   # trials per alpha
+NUM_TRIALS_B = 2   # trials per alpha
 
 grid = setup_grid(GRID_SIZE)
 possible_cells = set()
@@ -215,9 +192,29 @@ def update_possible(possible_cells, ping):
     impossible_cells.update(ping[1])
     return possible_cells - set(ping[1])
 
+def next_move(cell1, cell2): # gievn current position and position of losted bot, give the best possible next cell
+    r1, c1 = cell1
+    neighbours = []
+    temp = [(r1 - 1, c1), (r1, c1 - 1), (r1, c1 + 1), (r1 + 1, c1)]
+
+
+    for c in temp:
+        r3, c3 = c
+        if(0 <= r3 < GRID_SIZE) and (0 <= c3 < GRID_SIZE) and ((r3, c3) != '*'):
+            neighbours.append((r3, c3))
+
+    closest_cell = min(
+        neighbours,
+        key=lambda cell: abs(cell[0] - cell2[0]) + abs(cell[1] - cell2[1]) + abs(cell[0] - cell2[0]) + abs(cell[1] - cell2[1]),
+        default=None
+    )
+    
+    return closest_cell
+
 
 def run_type2(init_locator_bot):
-    global TOTAL_COST, SCANS
+    global TOTAL_COST, SCANS, MOVES
+
 
     while init_locator_bot != init_lost_bot:
 
@@ -232,13 +229,21 @@ def run_type2(init_locator_bot):
                 best_cells.append(cell)
         best_cell = nearest_cell(init_locator_bot, best_cells) # pick the closest one
 
-        dist = distance_between_cells(init_locator_bot, best_cell)
-        TOTAL_COST += COST * dist
-        init_locator_bot = best_cell
+        next_best_cell = next_move(init_locator_bot, best_cell)
+
+        # dist = distance_between_cells(init_locator_bot, best_cell)
+
+        TOTAL_COST += COST * 1
+
+        MOVES += 1
+        print(f'took one step and total is {MOVES}')
+
+        init_locator_bot = next_best_cell
 
     # the final scan on LostBot's cell that says "found"
     TOTAL_COST += COST * 0.5
     SCANS += 1
+    
     return TOTAL_COST
 
 
@@ -275,13 +280,17 @@ def run_type2_improved(init_locator_bot):
                 best_cells.append(cell)
         best_cell = nearest_cell(init_locator_bot, best_cells) # pick the closest one
 
-        dist = distance_between_cells(init_locator_bot, best_cell)
-        TOTAL_COST += COST * dist
-        init_locator_bot = best_cell
+        next_best_cell = next_move(init_locator_bot, best_cell)
+        # dist = distance_between_cells(init_locator_bot, best_cell)
+        TOTAL_COST += COST * 1
+        MOVES += 1
+        print(f'took one step and total is {MOVES}')
 
+        init_locator_bot = next_best_cell
     # the final scan on LostBot's cell that says "found"
     SCANS += 1
     TOTAL_COST += COST * 0.5
+
     return TOTAL_COST
 
 def entropy_rows(weights):
@@ -386,6 +395,7 @@ def plot_lines(x_values, series, xlabel, ylabel, title, filename, log_x=False):
 
 
 def plot_bars(labels, values, ylabel, title, filename):
+
     plt.figure(figsize=(9, 5.5))
     means = [mean_and_error(v)[0] for v in values]
     errors = [mean_and_error(v)[1] for v in values]
@@ -404,7 +414,7 @@ if __name__ == "__main__":
 
     start_time = time.perf_counter()
 
-
+    
     b_strategies = [('Baseline B', run_type2), ('Our B', run_type2_improved), ('Free-move B', run_type2_free)]
     b_cost = {name: [] for name, _ in b_strategies}
     b_scans = {name: [] for name, _ in b_strategies}
@@ -412,15 +422,21 @@ if __name__ == "__main__":
     for A in A_values:
         costs = {name: [] for name, _ in b_strategies}
         scans = {name: [] for name, _ in b_strategies}
+
         for t in range(NUM_TRIALS_B):
             start = new_trial()
+            MOVES = 0
+            print('new one starts here \n')
             for name, strategy in b_strategies:
+
                 cost, n_scans = run_strategy(strategy, start)
                 costs[name].append(cost)
                 scans[name].append(n_scans)
+
         for name, _ in b_strategies:
             b_cost[name].append(costs[name])
             b_scans[name].append(scans[name])
+
         print(f'alpha = {A}: '
               f'cost Baseline B {mean_and_error(costs["Baseline B"])[0]:.1f}, Our B {mean_and_error(costs["Our B"])[0]:.1f} | '
               f'scans Baseline B {mean_and_error(scans["Baseline B"])[0]:.1f}, Our B {mean_and_error(scans["Our B"])[0]:.1f}, '
