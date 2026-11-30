@@ -5,7 +5,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from collections import deque
 import time
-
+import os
 from grid_generator import setup_grid
 
 
@@ -26,6 +26,14 @@ A_values = [0.2] # the best value of alpha
 MOVES = 0
 
 
+
+# Create a new folder inside the current project folder
+OUTPUT_FOLDER = "Results"
+
+os.makedirs(OUTPUT_FOLDER, exist_ok=True)
+
+
+
 K = 15 # radius for type a
 A = 0.2 # alpha value for type b
 COST = 1 # cost per step
@@ -33,7 +41,7 @@ TOTAL_COST = 0
 SCANS = 0
 move_history = []
 
-NUM_TRIALS_B = 2   # trials per alpha
+NUM_TRIALS_B = 50   # trials per alpha
 
 grid = setup_grid(GRID_SIZE)
 possible_cells = set()
@@ -398,7 +406,8 @@ def plot_lines(x_values, series, xlabel, ylabel, title, filename, log_x=False):
     plt.legend()
     plt.grid(True, alpha=0.3)
     plt.tight_layout()
-    plt.savefig(filename, dpi=200)
+    plt.savefig(os.path.join(OUTPUT_FOLDER, filename), dpi=200)
+
     plt.close()
 
 
@@ -414,7 +423,7 @@ def plot_bars(labels, values, ylabel, title, filename):
     plt.title(title)
     plt.grid(axis='y', alpha=0.3)
     plt.tight_layout()
-    plt.savefig(filename, dpi=200)
+    plt.savefig(os.path.join(OUTPUT_FOLDER, filename), dpi=200)
     plt.close()
 
 
@@ -465,8 +474,10 @@ def plot_movement(history, lost_bot, grid, title):
     plt.ylabel('Row')
     plt.title(title)
     plt.legend()
+
     plt.tight_layout()
-    plt.show()
+    plt.savefig(os.path.join(OUTPUT_FOLDER, f"{title.replace(' ', '_')}.png"), dpi=200)
+    plt.close()
     
 def plot_actual_probability(history, lost_bot, title):
 
@@ -489,7 +500,8 @@ def plot_actual_probability(history, lost_bot, title):
     plt.ylim(0, 1)
     plt.grid(alpha=0.3)
     plt.tight_layout()
-    plt.show()
+    plt.savefig(os.path.join(OUTPUT_FOLDER, f"{title.replace(' ', '_')}.png"), dpi=200)
+    plt.close()
 
 def plot_probability_heatmap(history, move_number, title):
 
@@ -517,7 +529,8 @@ def plot_probability_heatmap(history, move_number, title):
     plt.title(title)
     plt.legend()
     plt.tight_layout()
-    plt.show()
+    plt.savefig(os.path.join(OUTPUT_FOLDER, f"{title.replace(' ', '_')}.png"), dpi=200)
+    plt.close()
 
 
 if __name__ == "__main__":
