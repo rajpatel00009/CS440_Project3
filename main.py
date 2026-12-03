@@ -536,7 +536,6 @@ def plot_probability_heatmap(history, move_number, title):
 if __name__ == "__main__":
 
     start_time = time.perf_counter()
-
     
     b_strategies = [('Baseline B', run_type2), ('Our B', run_type2_improved), ('Free-move B', run_type2_free)]
     b_cost = {name: [] for name, _ in b_strategies}
