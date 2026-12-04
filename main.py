@@ -565,11 +565,14 @@ def plot_probability_heatmap(history, move_number, title):
     plt.savefig(os.path.join(OUTPUT_FOLDER, f"{title.replace(' ', '_')}.png"), dpi=200)
     plt.close()
 
-def save_episode_data(episode_id, history, total_moves):
+
+def save_episode_data(episode_id, bot_type, history, total_moves):
+
     file_name = os.path.join(OUTPUT_FOLDER, "episode_data.csv")
-    file_exists = os.path.isifile(file_name)
+    file_exists = os.path.isfile(file_name)
 
     with open(file_name, 'a', newline='') as f:
+
         writer = csv.DictWriter(f, fieldnames=[
             'Episode ID',
             'Bot type',
@@ -584,25 +587,24 @@ def save_episode_data(episode_id, history, total_moves):
 
         if not file_exists:
             writer.writeheader()
-        
+
         for move_number, step in enumerate(history):
+            
             probability_grid = np.zeros((GRID_SIZE, GRID_SIZE))
 
             for (r, c), prob in step['probabilities'].items():
                 probability_grid[r][c] = prob
-
-
+                
             writer.writerow({
                 "Episode ID": episode_id,
                 "Bot type": bot_type,
-                "Ship layout": json.dumps(ship_layout),
+                "Ship layout": json.dumps(grid),
                 "Probability map": json.dumps(probability_grid.tolist()),
                 "LocatorBot position": json.dumps(step['position']),
                 "Current move": move_number,
                 "Total moves in episode": total_moves,
-                "Remaining moves": total_moves - move_number
+                "Remaining moves": max(0, total_moves - move_number)
             })
-
 
 
 def find_average_moves():
@@ -647,7 +649,6 @@ if __name__ == "__main__":
         for t in range(NUM_TRIALS_B):
             start = new_trial()
             MOVES = 0
-            print('new one starts here \n')
             all_histories = {}
 
             for name, strategy in b_strategies:
