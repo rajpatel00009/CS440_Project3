@@ -1,6 +1,9 @@
+
+# project 3
+
+
 import random
 import math
-import random
 import matplotlib.pyplot as plt
 import numpy as np
 from collections import deque
@@ -40,6 +43,7 @@ COST = 1 # cost per step
 TOTAL_COST = 0
 SCANS = 0
 move_history = []
+move_history2 = []
 
 NUM_TRIALS_B = 50   # trials per alpha
 
@@ -225,6 +229,8 @@ def run_type2(init_locator_bot):
     global TOTAL_COST, SCANS, MOVES
 
     move_history.append({'position': init_locator_bot, 'probabilities': cells_to_probs.copy(), 'result': None})
+    move_history2.append({'position': init_locator_bot, 'probabilities': cells_to_probs.copy(), 'result': None})
+
 
     while init_locator_bot != init_lost_bot:
 
@@ -249,6 +255,9 @@ def run_type2(init_locator_bot):
 
         init_locator_bot = next_best_cell
         move_history.append({'position': init_locator_bot, 'probabilities': cells_to_probs.copy(), 'result': result})
+        move_history2.append({'position': init_locator_bot, 'probabilities': cells_to_probs.copy(), 'result': result})
+
+
     
     # the final scan on LostBot's cell that says "found"
     TOTAL_COST += COST * 0.5
@@ -273,6 +282,7 @@ def run_type2_improved(init_locator_bot):
             count_probability(init_locator_bot, result)
     
     move_history.append({'position': init_locator_bot, 'probabilities': cells_to_probs.copy(), 'result': None})
+    move_history2.append({'position': init_locator_bot, 'probabilities': cells_to_probs.copy(), 'result': None})
 
     while init_locator_bot != init_lost_bot:
 
@@ -299,6 +309,7 @@ def run_type2_improved(init_locator_bot):
 
         init_locator_bot = next_best_cell
         move_history.append({'position': init_locator_bot, 'probabilities': cells_to_probs.copy(), 'result': result})
+        move_history2.append({'position': init_locator_bot, 'probabilities': cells_to_probs.copy(), 'result': result})
     
     # the final scan on LostBot's cell that says "found"
     SCANS += 1
@@ -328,6 +339,9 @@ def run_type2_free(init_locator_bot, num_candidates=200):
 
     move_history.append({
         'position': init_locator_bot, 'probabilities': cells_to_probs.copy(), 'result': None})
+    move_history2.append({
+        'position': init_locator_bot, 'probabilities': cells_to_probs.copy(), 'result': None})
+
     while init_locator_bot != init_lost_bot:
         result = type2_detector(init_locator_bot)
         count_probability(init_locator_bot, result)
@@ -354,6 +368,7 @@ def run_type2_free(init_locator_bot, num_candidates=200):
         best = np.flatnonzero(expected_entropy == expected_entropy.min()).tolist()
         init_locator_bot = cells[cand[random.choice(best)]]   # moving is free, so no move cost
         move_history.append({'position': init_locator_bot, 'probabilities': cells_to_probs.copy(), 'result': result})
+        move_history2.append({'position': init_locator_bot, 'probabilities': cells_to_probs.copy(), 'result': result})
     # the final scan on LostBot's cell that says "found"
     SCANS += 1
     TOTAL_COST += COST * 0.5
@@ -374,10 +389,12 @@ def new_trial():
 
 # reset everything one run needs, run the strategy, and return (total cost, number of scans)
 def run_strategy(strategy, init_locator_bot):
-    global TOTAL_COST, SCANS, cells_to_probs, impossible_cells, move_history
+    global TOTAL_COST, SCANS, cells_to_probs, impossible_cells, move_history, move_history2
     TOTAL_COST = 0
     SCANS = 0
     move_history = []
+    move_history2 = []
+
     cells_to_probs = initial_probabilities()
     impossible_cells = set()
     strategy(init_locator_bot)
@@ -533,6 +550,55 @@ def plot_probability_heatmap(history, move_number, title):
     plt.close()
 
 
+def find_average_moves():
+
+    start_time = time.perf_counter()
+    
+    b_strategies = [('Our B', run_type2_improved)]
+    
+    b_cost = {name: [] for name, _ in b_strategies}
+    b_scans = {name: [] for name, _ in b_strategies}
+
+    for A in A_values:
+        costs = {name: [] for name, _ in b_strategies}
+        scans = {name: [] for name, _ in b_strategies}
+
+        for t in range(NUM_TRIALS_B):
+            start = new_trial()
+            MOVES = 0
+            print('new one starts here \n')
+            all_histories = {}
+
+            for name, strategy in b_strategies:
+
+                cost, n_scans = run_strategy(strategy, start)
+                all_histories[name] = move_history.copy()
+
+                costs[name].append(cost)
+                scans[name].append(n_scans)
+
+        for name, _ in b_strategies:
+            b_cost[name].append(costs[name])
+            b_scans[name].append(scans[name])
+
+        print(f'alpha = {A}: '
+              f'scans Baseline B {mean_and_error(scans["Baseline B"])[0]:.1f}, Our B {mean_and_error(scans["Our B"])[0]:.1f}, '
+              )
+
+    
+    end_time = time.perf_counter()
+
+    total_runtime = end_time - start_time
+
+    print("\n----------------------------")
+    print(f"Total runtime: {total_runtime:.2f} seconds")
+    print(f"Total runtime: {total_runtime / 60:.2f} minutes")
+    print("----------------------------")
+
+
+
+
+
 if __name__ == "__main__":
 
     start_time = time.perf_counter()
@@ -569,8 +635,6 @@ if __name__ == "__main__":
               f'Free-move B {mean_and_error(scans["Free-move B"])[0]:.1f}')
 
     
-
-
     end_time = time.perf_counter()
 
     total_runtime = end_time - start_time
