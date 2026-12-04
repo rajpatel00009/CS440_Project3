@@ -10,7 +10,8 @@ from collections import deque
 import time
 import os
 from grid_generator import setup_grid
-
+import csv
+import json
 
 
 # Name: Raj Patel
@@ -330,7 +331,7 @@ def entropy_rows(weights):
 # question 6 (movement is free): scan from the cell that is expected to leave us the least uncertain about where LostBot is
 
 def run_type2_free(init_locator_bot, num_candidates=200):
-    global TOTAL_COST, SCANS
+    global TOTAL_COST, SCANS, MOVES
 
     cells = list(cells_to_probs.keys())
     index = {cell: i for i, cell in enumerate(cells)}
@@ -367,10 +368,12 @@ def run_type2_free(init_locator_bot, num_candidates=200):
         
         best = np.flatnonzero(expected_entropy == expected_entropy.min()).tolist()
         init_locator_bot = cells[cand[random.choice(best)]]   # moving is free, so no move cost
+        MOVES += 1
         move_history.append({'position': init_locator_bot, 'probabilities': cells_to_probs.copy(), 'result': result})
         move_history2.append({'position': init_locator_bot, 'probabilities': cells_to_probs.copy(), 'result': result})
     # the final scan on LostBot's cell that says "found"
     SCANS += 1
+
     TOTAL_COST += COST * 0.5
     return SCANS
 
@@ -378,9 +381,12 @@ def run_type2_free(init_locator_bot, num_candidates=200):
 #  experiments 
 # make a new ship and place LocatorBot and LostBot on two different random open cells
 def new_trial():
-    global grid, init_lost_bot
+    global grid, init_lost_bot, ship_layout
+
     grid = setup_grid(GRID_SIZE)
+    ship_layout = [row[:] for row in grid]
     _distance_cache.clear()
+
     init_locator_bot, init_lost_bot = random.sample(open_positions(), 2)
     grid[init_locator_bot[0]][init_locator_bot[1]] = 'b'
     grid[init_lost_bot[0]][init_lost_bot[1]] = 'l'
@@ -388,17 +394,27 @@ def new_trial():
 
 
 # reset everything one run needs, run the strategy, and return (total cost, number of scans)
+
 def run_strategy(strategy, init_locator_bot):
-    global TOTAL_COST, SCANS, cells_to_probs, impossible_cells, move_history, move_history2
+
+    global TOTAL_COST, SCANS, MOVES
+    global cells_to_probs, impossible_cells
+    global move_history, move_history2
+
+    MOVES = 0
     TOTAL_COST = 0
     SCANS = 0
+
     move_history = []
     move_history2 = []
 
     cells_to_probs = initial_probabilities()
     impossible_cells = set()
+
     strategy(init_locator_bot)
+
     return TOTAL_COST, SCANS
+
 
 
 # average and 95% error bar of a list of numbers
@@ -549,51 +565,68 @@ def plot_probability_heatmap(history, move_number, title):
     plt.savefig(os.path.join(OUTPUT_FOLDER, f"{title.replace(' ', '_')}.png"), dpi=200)
     plt.close()
 
+def save_episode_data(episode_id, history, total_moves):
+    file_name = os.path.join(OUTPUT_FOLDER, "episode_data.csv")
+    file_exists = os.path.isifile(file_name)
+
+    with open(file_name, 'a', newline='') as f:
+        writer = csv.DictWriter(f, fieldnames=[
+            'Episode ID',
+            'Bot type',
+            'Ship layout',
+            'Probability map',
+            'LocatorBot position',
+            'Current move',
+            'Total moves in episode',
+            'Remaining moves'
+
+        ])
+
+        if not file_exists:
+            writer.writeheader()
+        
+        for move_number, step in enumerate(history):
+            probability_grid = np.zeros((GRID_SIZE, GRID_SIZE))
+
+            for (r, c), prob in step['probabilities'].items():
+                probability_grid[r][c] = prob
+
+
+            writer.writerow({
+                "Episode ID": episode_id,
+                "Bot type": bot_type,
+                "Ship layout": json.dumps(ship_layout),
+                "Probability map": json.dumps(probability_grid.tolist()),
+                "LocatorBot position": json.dumps(step['position']),
+                "Current move": move_number,
+                "Total moves in episode": total_moves,
+                "Remaining moves": total_moves - move_number
+            })
+
+
 
 def find_average_moves():
 
-    start_time = time.perf_counter()
-    
-    b_strategies = [('Our B', run_type2_improved)]
-    
-    b_cost = {name: [] for name, _ in b_strategies}
-    b_scans = {name: [] for name, _ in b_strategies}
+    b_cost = []
+    b_scans = []
 
     for A in A_values:
-        costs = {name: [] for name, _ in b_strategies}
-        scans = {name: [] for name, _ in b_strategies}
+        costs = []
+        scans = []
 
         for t in range(NUM_TRIALS_B):
+
             start = new_trial()
-            MOVES = 0
-            print('new one starts here \n')
-            all_histories = {}
 
-            for name, strategy in b_strategies:
+            cost, n_scans = run_strategy(run_type2_improved, start)
 
-                cost, n_scans = run_strategy(strategy, start)
-                all_histories[name] = move_history.copy()
+            costs.append(cost)
+            scans.append(n_scans)
 
-                costs[name].append(cost)
-                scans[name].append(n_scans)
+        b_cost.append(costs)
+        b_scans.append(scans)
 
-        for name, _ in b_strategies:
-            b_cost[name].append(costs[name])
-            b_scans[name].append(scans[name])
-
-        print(f'alpha = {A}: '
-              f'scans Baseline B {mean_and_error(scans["Baseline B"])[0]:.1f}, Our B {mean_and_error(scans["Our B"])[0]:.1f}, '
-              )
-
-    
-    end_time = time.perf_counter()
-
-    total_runtime = end_time - start_time
-
-    print("\n----------------------------")
-    print(f"Total runtime: {total_runtime:.2f} seconds")
-    print(f"Total runtime: {total_runtime / 60:.2f} minutes")
-    print("----------------------------")
+        print(f'alpha = {A}: scans Our B {mean_and_error(scans)[0]:.1f}')
 
 
 
@@ -620,7 +653,18 @@ if __name__ == "__main__":
             for name, strategy in b_strategies:
 
                 cost, n_scans = run_strategy(strategy, start)
-                all_histories[name] = move_history.copy()
+
+                history = move_history.copy()
+                all_histories[name] = history
+
+                total_moves = MOVES
+
+                save_episode_data(
+                    episode_id=t + 1,
+                    bot_type=name,
+                    history=history,
+                    total_moves=total_moves
+                )
 
                 costs[name].append(cost)
                 scans[name].append(n_scans)
