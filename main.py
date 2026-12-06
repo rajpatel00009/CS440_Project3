@@ -327,56 +327,6 @@ def entropy_rows(weights):
     entropy = np.where(totals > 0, np.log(safe_totals) - plogp / safe_totals, 0)
     return entropy, totals
 
-
-# question 6 (movement is free): scan from the cell that is expected to leave us the least uncertain about where LostBot is
-
-def run_type2_free(init_locator_bot, num_candidates=200):
-    global TOTAL_COST, SCANS, MOVES
-
-    cells = list(cells_to_probs.keys())
-    index = {cell: i for i, cell in enumerate(cells)}
-    coords = np.array(cells, dtype=float)
-    scanned = set()
-
-    move_history.append({
-        'position': init_locator_bot, 'probabilities': cells_to_probs.copy(), 'result': None})
-    move_history2.append({
-        'position': init_locator_bot, 'probabilities': cells_to_probs.copy(), 'result': None})
-
-    while init_locator_bot != init_lost_bot:
-        result = type2_detector(init_locator_bot)
-        count_probability(init_locator_bot, result)
-        scanned.add(index[init_locator_bot])
-
-        probs = np.array([cells_to_probs[cell] for cell in cells])
-
-        # candidates: the most likely cells (never one we already scanned from)
-        order = np.argsort(-probs)
-        candidates = [i for i in order if i not in scanned][:num_candidates]
-        cand = np.array(candidates)
-
-        # ping chance from each candidate to every cell
-        dists = np.sqrt(((coords[cand][:, None, :] - coords[None, :, :])**2).sum(axis=2))
-        ping_matrix = np.exp(-A * (dists - 1))
-        ping_matrix[np.arange(len(cand)), cand] = 0          
-        no_ping_matrix = 1 - ping_matrix
-        no_ping_matrix[np.arange(len(cand)), cand] = 0
-
-        h_ping, p_ping = entropy_rows(ping_matrix * probs[None, :])
-        h_no, p_no = entropy_rows(no_ping_matrix * probs[None, :])
-        expected_entropy = p_ping * h_ping + p_no * h_no  
-        
-        best = np.flatnonzero(expected_entropy == expected_entropy.min()).tolist()
-        init_locator_bot = cells[cand[random.choice(best)]]   # moving is free, so no move cost
-        MOVES += 1
-        move_history.append({'position': init_locator_bot, 'probabilities': cells_to_probs.copy(), 'result': result})
-        move_history2.append({'position': init_locator_bot, 'probabilities': cells_to_probs.copy(), 'result': result})
-    # the final scan on LostBot's cell that says "found"
-    SCANS += 1
-
-    TOTAL_COST += COST * 0.5
-    return SCANS
-
 # intial grid with all open cells
 #  experiments 
 # make a new ship and place LocatorBot and LostBot on two different random open cells
@@ -392,9 +342,7 @@ def new_trial():
     grid[init_lost_bot[0]][init_lost_bot[1]] = 'l'
     return init_locator_bot
 
-
 # reset everything one run needs, run the strategy, and return (total cost, number of scans)
-
 def run_strategy(strategy, init_locator_bot):
 
     global TOTAL_COST, SCANS, MOVES
@@ -415,14 +363,11 @@ def run_strategy(strategy, init_locator_bot):
 
     return TOTAL_COST, SCANS
 
-
-
 # average and 95% error bar of a list of numbers
 def mean_and_error(values):
     mean = sum(values) / len(values)
     var = sum((v - mean)**2 for v in values) / (len(values) - 1)
     return mean, 1.96 * math.sqrt(var / len(values))
-
 
 def plot_lines(x_values, series, xlabel, ylabel, title, filename, log_x=False):
     plt.figure(figsize=(9, 5.5))
@@ -443,7 +388,6 @@ def plot_lines(x_values, series, xlabel, ylabel, title, filename, log_x=False):
 
     plt.close()
 
-
 def plot_bars(labels, values, ylabel, title, filename):
 
     plt.figure(figsize=(9, 5.5))
@@ -458,7 +402,6 @@ def plot_bars(labels, values, ylabel, title, filename):
     plt.tight_layout()
     plt.savefig(os.path.join(OUTPUT_FOLDER, filename), dpi=200)
     plt.close()
-
 
 def plot_movement(history, lost_bot, grid, title):
 
@@ -565,7 +508,6 @@ def plot_probability_heatmap(history, move_number, title):
     plt.savefig(os.path.join(OUTPUT_FOLDER, f"{title.replace(' ', '_')}.png"), dpi=200)
     plt.close()
 
-
 def save_episode_data(episode_id, bot_type, history, total_moves):
 
     file_name = os.path.join(OUTPUT_FOLDER, "episode_data.csv")
@@ -598,14 +540,13 @@ def save_episode_data(episode_id, bot_type, history, total_moves):
             writer.writerow({
                 "Episode ID": episode_id,
                 "Bot type": bot_type,
-                "Ship layout": json.dumps(grid),
+                "Ship layout": json.dumps(ship_layout),
                 "Probability map": json.dumps(probability_grid.tolist()),
                 "LocatorBot position": json.dumps(step['position']),
                 "Current move": move_number,
                 "Total moves in episode": total_moves,
                 "Remaining moves": max(0, total_moves - move_number)
             })
-
 
 def find_average_moves():
 
@@ -630,15 +571,11 @@ def find_average_moves():
 
         print(f'alpha = {A}: scans Our B {mean_and_error(scans)[0]:.1f}')
 
-
-
-
-
 if __name__ == "__main__":
 
     start_time = time.perf_counter()
     
-    b_strategies = [('Baseline B', run_type2), ('Our B', run_type2_improved), ('Free-move B', run_type2_free)]
+    b_strategies = [('Baseline B', run_type2), ('Our B', run_type2_improved)]
     b_cost = {name: [] for name, _ in b_strategies}
     b_scans = {name: [] for name, _ in b_strategies}
 
