@@ -12,39 +12,13 @@ import os
 from grid_generator import setup_grid
 import csv
 import json
+import matplotlib
 
+from temp import EGO_RADIUS, FEATURE_NAMES
+matplotlib.use('Agg')
+import matplotlib.pyplot as plt
 
-# Name: Raj Patel
-# netid: rap378
-
-# Name: Yug Patel 
-# netid: yp517
-
-
-GRID_SIZE = 30
-
-K_values = [1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 15, 20]
-A_values = [0.2] # the best value of alpha
-
-
-MOVES = 0
-
-
-
-# Create a new folder inside the current project folder
-OUTPUT_FOLDER = "Results"
-
-os.makedirs(OUTPUT_FOLDER, exist_ok=True)
-
-
-
-K = 15 # radius for type a
-A = 0.2 # alpha value for type b
-COST = 1 # cost per step
-TOTAL_COST = 0
-SCANS = 0
-move_history = []
-move_history2 = []
+import project2 as p2
 
 NUM_TRIALS_B = 50   # trials per alpha
 
@@ -64,6 +38,221 @@ def initial_probabilities():
 cells_to_probs = initial_probabilities()
 
 _distance_cache = {}
+
+
+
+# Name: Raj Patel
+# netid: rap378
+
+# Name: Yug Patel 
+# netid: yp517
+
+
+GRID_SIZE = 30
+
+A = 0.2
+p2.A = A
+p2.GRID_SIZE = GRID_SIZE
+
+SHIPS_NUMBER = 100
+
+RADIUS = 15
+MAX_MOVES = 1500
+
+STATES = 150
+ROLLOUTS = 40
+
+
+SEED = 440
+REGENERATE = False
+
+BOT_NAMES = ['Baseline B', 'Our B']
+COLORS = {'Baseline B': '#257de0', 'Our B': '#f47230', 'other': '#8a8a8a', 'extra': '#00b894'}
+
+
+# Create a new folder inside the current project folder
+OUTPUT_FOLDER = "Results"
+
+os.makedirs(OUTPUT_FOLDER, exist_ok=True)
+
+DATA_FILE = os.path.join(OUTPUT_FOLDER, 'episodes.npz')
+
+
+RADIAL_EDGES = [0, 2, 4, 7, 11, 16, 22, 30, 40, 100000]
+
+FEATURE_NAMES = ['entropy', 'max_prob', 'mass in top 10', 'prob at bot cell', 'expected walk dist', 'std of walk dist', 'walk dist to most likely cell', ' expected straight-line dist', 'spread of belief', 'dist to belief center',     'open neighbours of bot',
+    'open cells in ship',
+    'bot avg walk dist to all cells',
+] + [f'mass at walk dist {RADIAL_EDGES[i]}-{RADIAL_EDGES[i + 1] - 1}' for i in range(len(RADIAL_EDGES) - 2)] \
+  + [f'mass at walk dist {RADIAL_EDGES[-2]}+']
+
+results_lines = []
+
+
+def app_report(text = ''):
+    results_lines.append(text) 
+
+def ship_details(blocked):
+    
+    cells = []
+    for r in range(GRID_SIZE):
+        for c in range(GRID_SIZE):
+
+            if not blocked[r][c]:
+                cells.append((r, c))
+
+    index = {}
+    for i, cell in enumerate(cells):
+        index[cell] = i
+
+    n = len(cells)
+
+    c = np.array(cells, dtype = float)
+    diff = c[:, None, :] - c[None, :, :]
+    euclid = np.sqrt((diff ** 2).sum(axis = 2))
+    ping = np.exp(-A * (euclid - 1))
+
+    neighnours = []
+    n_array = np.full((n, 4), n)
+
+    for i, (r, c) in enumerate(cells):
+        temp = [(r - 1, c), (r, c - 1), (r, c + 1), (r + 1, c)]
+        lst = [index[t] for t in temp if t in index]
+        neighnours.append(lst)
+        n_array[i, :len(lst)] = lst
+
+    walk = np.full((n, n), -1, dtype = np.int32)
+    r = np.eye(n, dtype = bool)
+
+    walk[r] = 0
+    f = r.copy()
+    step = 0
+
+    while f.any():
+        step += 1
+        padded = np.hstack([f, np.zeros((n, 1), dtype=bool)])
+        # Get the first set of neighboring positions
+        n1 = padded[:, n_array[:, 0]]
+        n2 = padded[:, n_array[:, 1]]
+        n3 = padded[:, n_array[:, 2]]
+        n4 = padded[:, n_array[:, 3]]
+
+        n = n1 | n2 | n3 | n4
+        n = n & ~r
+        r = r | n
+
+        walk[n] = step
+        f = n
+    if (walk < 0 ).any():
+        raise ValueError("Ship is not connected")
+
+
+
+    details = {
+        'blocked': np.array(blocked, dtype=bool),
+        'cells': cells,
+        'index': index,
+        'n': n, 
+        'c': c, 
+        'rows': c[:, 0].astype(int),
+        'cols': c[:, 1].astype(int),
+        'flat': (c[:, 0] * GRID_SIZE + c[:, 1]).astype(int),
+        'euclid': euclid,
+        'ping': ping, 
+        'neighnours': neighnours,
+        'walk': walk, 
+        'radial_bin': (np.digitize(walk, RADIAL_EDGES) - 1).astype(np.int8),
+        'centrality': walk.mean(axis=1),
+    }
+
+    return details
+
+# features of states (ship, belief, bot position)
+
+def state_featuers(info, belief, index):
+    walk = info['walk'][index]
+    c = info['c']
+
+    entropy = -np.sum(belief[belief > 0] * np.log(belief[belief > 0]))
+    
+    top_10 = np.partition(belief, -10)[-10:].sum()
+    exp_walk = belief @ walk
+    std_walk = math.sqrt(max(belief @ (walk - exp_walk)**2, 0))
+    center = belief @ c
+    spread = math.sqrt(belief @ ((c - center)**2).sum(axis=1))
+    to_center = math.sqrt(((c[index] - center)**2).sum())
+    
+    radial = np.bincount(info['radial_bin'][index], weights=belief, minlength=len(RADIAL_EDGES) - 1)
+
+    basic = [
+        entropy,
+        belief.max(),
+        top_10,
+        belief[index],
+        exp_walk,
+        std_walk,
+        walk[np.argmax(belief)],
+        belief @ info['euclid'][index],
+        spread,
+        to_center,
+        len(info['neighnours'][index]),
+        info['n'],
+        info['centrality'][index],
+    ]
+
+    return np.concatenate([basic, radial])
+
+def data_generation():
+    
+    random.seed(SEED)
+    rand = np.random.default_rng(SEED)
+    feats, ship_ids, bots, move_nums, totals, remaining, scans_so_far, global_maps, ego_maps, map_frame, map_pos, episodes, layouts, lost_cells, start_cells = [], [], [], [], [], [], [], [], [], [], [], [], [], [], []
+
+    t0 = time.perf_counter()
+
+    for ship_id in range(SHIPS_NUMBER):
+
+        start = p2.new_trial()
+
+        lost_bot  =p2.init_lost_bot
+
+        blocked = []
+
+        for row in p2.ship_layout:
+            new_row = []
+
+            for cell in row:
+                if (cell == '*'):
+                    new_row.append(True)
+                else:
+                    new_row.append(False)
+
+            blocked.append(new_row)
+
+        blocked = np.array(blocked)
+        info = ship_details(blocked)
+
+        layouts.append(blocked)
+        lost_cells.append(lost_bot)
+        start_cells.append(start)
+
+        for bot_id, strategy in enumerate([p2.run_type2, p2.run_type2_improved]):
+            cost, n_scans = p2.run_strategy(strategy, start)
+
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 def get_path_distances(start):
