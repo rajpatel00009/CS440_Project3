@@ -238,14 +238,156 @@ def data_generation():
 
         for bot_id, strategy in enumerate([p2.run_type2, p2.run_type2_improved]):
             cost, n_scans = p2.run_strategy(strategy, start)
+            history = p2.move_history
+            total = p2.MOVES
 
+            if (len(history) != total + 1):
+                raise ValueError("History length does not match number of moves!")
+            
+            episodes.append((ship_id, bot_id, total, n_scans, cost))
+
+            random_numbers = rand.random(len(history))
+            keep_condition = random_numbers < 0.1
+            keep_indices = np.flatnonzero(keep_condition)
+            keep_list = keep_indices.tolist()
+        
+            keep = set(keep_list)
+
+            if (bot_id == 1):
+                extra = 2
+            else:
+                extra = 0
+
+            for move_number, step in enumerate(history):
+
+                probs = step['probabilities']
+                b = np.array([probs[cell] for cell in info['cells']])
+                i = info['index'][step['position']]
+
+                if move_number in keep:
+                    map_frame.append(len(feats))
+
+                    m = np.zeros(GRID_SIZE* GRID_SIZE, dtype = np.float32)
+                    m[info['flat']] = b
+
+                    global_maps.append(m)
+
+                    size = 2 * EGO_RADIUS + 1
+                    ego = np.zeros((size, size), dtype = np.float32)
+
+                    row_offsets = info['rows'] - info['rows'][i]
+                    col_offsets = info['cols'] - info['cols'][i]
+
+                    within_radius = (
+                        (np.abs(row_offsets) <= EGO_RADIUS) &
+                        (np.abs(col_offsets) <= EGO_RADIUS)
+                    )
+
+                    ego[
+                        row_offsets[within_radius] + EGO_RADIUS,
+                        col_offsets[within_radius] + EGO_RADIUS
+                    ] = b[within_radius]
+
+                    flattened_grid = ego.ravel()
+
+                    ego_maps.append(flattened_grid)
+                    map_pos.append(step['position'])
+                    
+def scan_update(info, b, pos, ping):
+    if ping:
+        likelihood = info['ping'][pos]
+    else:
+        likelihood = 1 - info['ping'][pos]
     
+    new_b = b * likelihood
+    new_b[pos] = 0
+
+    return new_b / new_b.sum()
+
+def detector(info, pos, lost, rng):
+
+    random_number = rng.random()
+    probability = info['ping'][pos, lost]
+
+    if random_number < probability:
+        return True
+    else:
+        return False
+
+def b_choice(info, b, pos, rng):
+    walk = info['walk'][pos]
+    weighted = b / (walk + 0.5)
+    best = np.flatnonzero(weighted == weighted.max())
+
+    nearest = best[walk[best] == walk[best].min()]
+    target = int(nearest[rng.randrange(len(nearest))])
+
+    return min(info['neighnours'][pos], key=lambda n: info['walk'][n, target])
+
+def b_start_belief(info, start, lost, rng):
+
+    b = np.full(info['n'], 1 / info['n'])
+
+    if(start != lost):
+        for r in range(2):
+            b = scan_update(info, b, start, detector(info, start, lost, rng))
+    return b
+
+def simulate_our_b(info, b, pos, lost, rng, num_ships=200, already_scanned=False, first_move=None, policy=None):
+    p2_moves = []
+    fast_moves = []
 
 
+    random.seed(SEED + 7)
+    rng = random.Random(SEED + 8)
 
+    for r in range(num_ships):
+        start = p2.new_trial() 
+        lost = p2.init_lost_bot
 
+        p2.run_strategy(p2.run_type2_improved, start)
+        p2_moves.append(p2.MOVES)
 
+        info = ship_details(
+            np.array([[cell == '*' for cell in row]
+                      for row in p2.ship_layout])
+        )
 
+        s, l = info['index'][start], info['index'][lost]
+        b0 = b_start_belief(info, s, l, rng)
+
+        b = b0.copy()
+        pos = s
+        moves = 0
+
+        while pos != l and moves < MAX_MOVES:
+
+            if not (already_scanned and moves == 0):
+                b = scan_update(info, b, pos,
+                                detector(info, pos, l, rng))
+
+            if(moves == 0) and first_move is not None:
+                nxt = first_move
+
+            elif policy is not None:
+                nxt = policy(info, b, pos, rng)
+
+            else:
+                nxt = b_choice(info, b, pos, rng)
+
+            pos = nxt
+            moves += 1
+        fast_moves.append(moves)
+
+    m1, e1 = mean_and_error(p2_moves)
+    m2, e2 = mean_and_error(fast_moves)
+
+    app_report(
+        f'Simulator check ({num_ships} ships): '
+        f'project 2 Our B {m1:.1f} ± {e1:.1f} moves, '
+        f'fast numpy Our B {m2:.1f} ± {e2:.1f} moves'
+    )
+    
 
 
 
