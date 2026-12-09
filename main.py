@@ -1,6 +1,9 @@
+# raj and yug patel creation 
+
+# they present this shitty code 
+
 
 # project 3
-
 
 import random
 import math
@@ -10,11 +13,8 @@ from collections import deque
 import time
 import os
 from grid_generator import setup_grid
-import csv
-import json
 import matplotlib
 
-from temp import EGO_RADIUS, FEATURE_NAMES
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
@@ -22,30 +22,22 @@ import project2 as p2
 
 NUM_TRIALS_B = 50   # trials per alpha
 
-grid = setup_grid(GRID_SIZE)
-possible_cells = set()
-impossible_cells = set()
+# grid = setup_grid(GRID_SIZE)
+# possible_cells = set()
+# impossible_cells = set()
 
-def open_positions():
-    return [(r, c) for r in range(GRID_SIZE) for c in range(GRID_SIZE)
-            if grid[r][c] != '*']
+# def open_positions():
+#     return [(r, c) for r in range(GRID_SIZE) for c in range(GRID_SIZE)
+#             if grid[r][c] != '*']
 
-def initial_probabilities():
-    cells = open_positions()
-    return {cell: 1 / len(cells) for cell in cells}
+# def initial_probabilities():
+#     cells = open_positions()
+#     return {cell: 1 / len(cells) for cell in cells}
 
 
-cells_to_probs = initial_probabilities()
+# cells_to_probs = initial_probabilities()
 
 _distance_cache = {}
-
-
-
-# Name: Raj Patel
-# netid: rap378
-
-# Name: Yug Patel 
-# netid: yp517
 
 
 GRID_SIZE = 30
@@ -64,7 +56,7 @@ ROLLOUTS = 40
 
 
 SEED = 440
-REGENERATE = False
+REGENERATE = True
 
 BOT_NAMES = ['Baseline B', 'Our B']
 COLORS = {'Baseline B': '#257de0', 'Our B': '#f47230', 'other': '#8a8a8a', 'extra': '#00b894'}
@@ -92,13 +84,14 @@ results_lines = []
 def app_report(text = ''):
     results_lines.append(text) 
 
+
+
 def ship_details(blocked):
-    
     cells = []
     for r in range(GRID_SIZE):
         for c in range(GRID_SIZE):
-
             if not blocked[r][c]:
+
                 cells.append((r, c))
 
     index = {}
@@ -115,10 +108,12 @@ def ship_details(blocked):
     neighnours = []
     n_array = np.full((n, 4), n)
 
-    for i, (r, c) in enumerate(cells):
-        temp = [(r - 1, c), (r, c - 1), (r, c + 1), (r + 1, c)]
+    for i, (r, col) in enumerate(cells):
+        temp = [(r - 1, col), (r, col - 1), (r, col + 1), (r + 1, col)]
+
         lst = [index[t] for t in temp if t in index]
         neighnours.append(lst)
+
         n_array[i, :len(lst)] = lst
 
     walk = np.full((n, n), -1, dtype = np.int32)
@@ -137,16 +132,15 @@ def ship_details(blocked):
         n3 = padded[:, n_array[:, 2]]
         n4 = padded[:, n_array[:, 3]]
 
-        n = n1 | n2 | n3 | n4
-        n = n & ~r
-        r = r | n
+        nxt = n1 | n2 | n3 | n4
+        nxt = nxt & ~r
+        r = r | nxt
 
-        walk[n] = step
-        f = n
+        walk[nxt] = step
+        f = nxt
+
     if (walk < 0 ).any():
         raise ValueError("Ship is not connected")
-
-
 
     details = {
         'blocked': np.array(blocked, dtype=bool),
@@ -179,10 +173,11 @@ def state_featuers(info, belief, index):
     exp_walk = belief @ walk
     std_walk = math.sqrt(max(belief @ (walk - exp_walk)**2, 0))
     center = belief @ c
-    spread = math.sqrt(belief @ ((c - center)**2).sum(axis=1))
-    to_center = math.sqrt(((c[index] - center)**2).sum())
+
+    spread = math.sqrt(belief @ ((c - center) ** 2).sum(axis = 1))
+    to_center = math.sqrt(((c[index] - center) ** 2).sum())
     
-    radial = np.bincount(info['radial_bin'][index], weights=belief, minlength=len(RADIAL_EDGES) - 1)
+    radial = np.bincount(info['radial_bin'][index], weights = belief, minlength = len(RADIAL_EDGES) - 1)
 
     basic = [
         entropy,
@@ -241,7 +236,7 @@ def data_generation():
             history = p2.move_history
             total = p2.MOVES
 
-            if (len(history) != total + 1):
+            if(len(history) != total + 1):
                 raise ValueError("History length does not match number of moves!")
             
             episodes.append((ship_id, bot_id, total, n_scans, cost))
@@ -253,7 +248,7 @@ def data_generation():
         
             keep = set(keep_list)
 
-            if (bot_id == 1):
+            if(bot_id == 1):
                 extra = 2
             else:
                 extra = 0
@@ -272,28 +267,60 @@ def data_generation():
 
                     global_maps.append(m)
 
-                    size = 2 * EGO_RADIUS + 1
+                    size = 2 * RADIUS + 1
                     ego = np.zeros((size, size), dtype = np.float32)
 
                     row_offsets = info['rows'] - info['rows'][i]
                     col_offsets = info['cols'] - info['cols'][i]
 
                     within_radius = (
-                        (np.abs(row_offsets) <= EGO_RADIUS) &
-                        (np.abs(col_offsets) <= EGO_RADIUS)
+                        (np.abs(row_offsets) <= RADIUS) &
+                        (np.abs(col_offsets) <= RADIUS)
                     )
 
                     ego[
-                        row_offsets[within_radius] + EGO_RADIUS,
-                        col_offsets[within_radius] + EGO_RADIUS
+                        row_offsets[within_radius] + RADIUS,
+                        col_offsets[within_radius] + RADIUS
                     ] = b[within_radius]
 
                     flattened_grid = ego.ravel()
 
                     ego_maps.append(flattened_grid)
                     map_pos.append(step['position'])
+
+                feats.append(state_featuers(info, b, i).astype(np.float32))
+                ship_ids.append(ship_id)
+                bots.append(bot_id)
+                move_nums.append(move_number)
+                totals.append(total)
+                remaining.append(total - move_number)
+                scans_so_far.append(move_number + extra)
+
+        data = {
+            'feats': np.array(feats),
+            'ship': np.array(ship_ids),
+            'bot': np.array(bots),
+            'move': np.array(move_nums),
+            'total': np.array(totals),
+            'remaining': np.array(remaining),
+            'scans_so_far': np.array(scans_so_far),
+            'global_maps': np.array(global_maps),
+            'ego_maps': np.array(ego_maps),
+            'map_frame': np.array(map_frame),
+            'map_pos': np.array(map_pos),
+            'episodes': np.array(episodes, dtype=float),
+            'layouts': np.array(layouts),
+            'lost': np.array(lost_cells),
+            'start': np.array(start_cells)
+        }
+
+
+    np.savez_compressed(DATA_FILE, **data)
+    return data
+
                     
 def scan_update(info, b, pos, ping):
+
     if ping:
         likelihood = info['ping'][pos]
     else:
@@ -309,12 +336,13 @@ def detector(info, pos, lost, rng):
     random_number = rng.random()
     probability = info['ping'][pos, lost]
 
-    if random_number < probability:
+    if(random_number < probability):
         return True
     else:
         return False
 
 def b_choice(info, b, pos, rng):
+
     walk = info['walk'][pos]
     weighted = b / (walk + 0.5)
     best = np.flatnonzero(weighted == weighted.max())
@@ -331,12 +359,12 @@ def b_start_belief(info, start, lost, rng):
     if(start != lost):
         for r in range(2):
             b = scan_update(info, b, start, detector(info, start, lost, rng))
+
     return b
 
-def simulate_our_b(info, b, pos, lost, rng, num_ships = 200, already_scanned=False, first_move=None, policy=None):
+def check_simulator(num_ships = 200):
     p2_moves = []
     fast_moves = []
-
 
     random.seed(SEED + 7)
     rng = random.Random(SEED + 8)
@@ -356,31 +384,11 @@ def simulate_our_b(info, b, pos, lost, rng, num_ships = 200, already_scanned=Fal
         s, l = info['index'][start], info['index'][lost]
         b0 = b_start_belief(info, s, l, rng)
 
-        b = b0.copy()
-        pos = s
-        moves = 0
-
-        while pos != l and moves < MAX_MOVES:
-
-            if not (already_scanned and moves == 0):
-                b = scan_update(info, b, pos,
-                                detector(info, pos, l, rng))
-
-            if(moves == 0) and first_move is not None:
-                nxt = first_move
-
-            elif policy is not None:
-                nxt = policy(info, b, pos, rng)
-
-            else:
-                nxt = b_choice(info, b, pos, rng)
-
-            pos = nxt
-            moves += 1
+        moves = simulate_our_b(info, b0, s, l, rng)
         fast_moves.append(moves)
 
-    m1, e1 = mean_and_error(p2_moves)
-    m2, e2 = mean_and_error(fast_moves)
+    m1, e1 = mean_and_erros(p2_moves)
+    m2, e2 = mean_and_erros(fast_moves)
 
     app_report(
         f'Simulator check ({num_ships} ships): '
@@ -389,9 +397,10 @@ def simulate_our_b(info, b, pos, lost, rng, num_ships = 200, already_scanned=Fal
     )
     
 def mean_and_erros(values):
-    values = list(values)
 
+    values = list(values)
     mean = sum(values) / len(values)
+
     total = 0
 
     for v in values: 
@@ -400,15 +409,44 @@ def mean_and_erros(values):
         squared_difference = difference ** 2
         total += squared_difference
 
-    var = total / (len(v) - 1)
+    var = total / (len(values) - 1)
 
     return mean, 1.96 * math.sqrt(var / len(values))
+
+
+def simulate_our_b(info, b, pos, lost, rng, already_scanned = False, first_move = None, policy = None):
+
+    b = b.copy()
+    moves = 0
+
+    while(pos != lost) and (moves < MAX_MOVES):
+
+        if not (already_scanned and moves == 0):
+            b = scan_update(
+                info, b, pos,
+                detector(info, pos, lost, rng)
+            )
+
+        if (moves == 0):
+            if first_move is not None:
+                nxt = first_move
+
+        elif policy is not None:
+            nxt = policy(info, b, pos, rng)
+
+        else:
+            nxt = b_choice(info, b, pos, rng)
+
+        pos = nxt
+        moves += 1
+
+    return moves
+
 
 def bootstrap_by_ship(values, ship_array, n_boot = 2000, seed = 0):
 
     ships, inverse = np.unique(ship_array, return_inverse = True)
     sums = np.bincount(inverse, weights = values)
-
 
     counts = np.bincount(inverse).astype(float) 
     rng = np.random.default_rng(seed)
@@ -421,8 +459,8 @@ def bootstrap_by_ship(values, ship_array, n_boot = 2000, seed = 0):
 def standardize_fit(x):
 
     mean = x.mean(axis = 0)
-    std = x.std(axis = 0)
 
+    std = x.std(axis = 0)
     std[std < 1e-12] = 1
 
     return mean, std
@@ -454,11 +492,13 @@ def train_logistic(x, y, lr = 0.5, iterations = 1500, l2 = 1e-4):
     for r in range(iterations):
 
         p = 1 / (1 + np.exp(-np.clip((x @ w + b), -50, 50)))
+
         grad_w = x.T @ (p - y) / n + l2 * w
 
         grad_b = np.mean(p - y)
         w -= lr * grad_w
         b -= lr * grad_b
+
     return w, b
 
 def logistic_logits(model, x):
@@ -471,10 +511,10 @@ def train_ridge(x, y, lam):
     penalty = lam * np.eye(x1.shape[1])
 
     penalty[-1, -1] = 0
-    return np.linalg.solve(x1.t @ x1 + penalty, x1.t @ y)
+    return np.linalg.solve(x1.T @ x1 + penalty, x1.T @ y)
 
 def mlp_forward(params, x):
-    acts = [x]
+    act = [x]
     h = x
 
     for k, (w, b) in enumerate(params):
@@ -484,11 +524,11 @@ def mlp_forward(params, x):
         else:
             h = z
 
-        acts.append(h)
+        act.append(h)
 
-    return h[:, 0], acts
+    return h[:, 0], act
 
-def mlp_backward(params, acts, grad_out):
+def mlp_backward(params, act, grad_out):
     grads = [None] * len(params)
     
     g = grad_out[:, None]
@@ -497,13 +537,15 @@ def mlp_backward(params, acts, grad_out):
 
     for k in reversed_indices:
         w, temp = params[k]
-        grads[k] = [acts[k].t @ g, g.sum(axis = 0)]
+        grads[k] = [act[k].T @ g, g.sum(axis = 0)]
         
         if(k > 0):
-            g = (g @ w.t) * (acts[k] > 0) 
+            g = (g @ w.T) * (act[k] > 0)
+
     return grads
 
 def mlp_loss(out, y, task):
+
     if(task == 'regression'):
         return np.mean((out - y) ** 2)
     return np.mean(np.logaddexp(0, out) - y * out)
@@ -528,9 +570,10 @@ def check_gradients():
     worst = 0
 
     for task, y in [('regression', rng.normal(size = 6)), ('classification', (rng.random(6) > 0.5).astype(float))]:
+
         params = init_mlp([4, 5, 3, 1], rng)
-        out, acts = mlp_forward(params, x)
-        grads = mlp_backward(params, acts, mlp_loss_gradient(out, y, task))
+        out, act = mlp_forward(params, x)
+        grads = mlp_backward(params, act, mlp_loss_gradient(out, y, task))
 
         eps = 1e-6
 
@@ -545,7 +588,7 @@ def check_gradients():
                     up = mlp_loss(mlp_forward(params, x)[0], y, task)
 
                     params[k][j][idx] = old - eps
-                    down = mlp_loss(mlp_forward(params, X)[0], y, task)
+                    down = mlp_loss(mlp_forward(params, x)[0], y, task)
 
 
                     params[k][j][idx] = old
@@ -559,7 +602,7 @@ def check_gradients():
 
 def train_mlp(x_train, y_train, x_val, y_val, task, hidden = (64, 64), epochs = 60, lr = 1e-3, batch_size = 256, l2 = 1e-4, patience = 8, seed = 0):
     
-    rng = np.random.default.rng(seed)
+    rng = np.random.default_rng(seed)
     params = init_mlp([x_train.shape[1], *hidden, 1], rng)
     m = [[np.zeros_like(w), np.zeros_like(b)] for w, b in params]
     v = [[np.zeros_like(w), np.zeros_like(b)] for w, b in params]
@@ -577,21 +620,23 @@ def train_mlp(x_train, y_train, x_val, y_val, task, hidden = (64, 64), epochs = 
 
         for start in range(0, n, batch_size):
             idx = order[start:start + batch_size]
-            out, acts = mlp_forward(params, x_train[idx])
-            grads = mlp_backward(params, acts, mlp_loss_gradient(out, y_train[idx], task))
+            out, act = mlp_forward(params, x_train[idx])
+            grads = mlp_backward(params, act, mlp_loss_gradient(out, y_train[idx], task))
             t += 1
 
             for k in range(len(params)):
                 for j in range(2):
                     g = grads[k][j]
+
                     if(j == 0):
                         g = g + (l2 * params[k][j])
 
-                        m[k][j] = beta1 * m[k][j] + (1 - beta1) * g
-                        v[k][j] = beta2 * v[k][j] + (1 - beta2) * g**2
-                        m_hat = m[k][j] / (1 - beta1**t)
-                        v_hat = v[k][j] / (1 - beta2**t)
-                        params[k][j] -= lr * m_hat / (np.sqrt(v_hat) + 1e-8)
+                    m[k][j] = beta1 * m[k][j] + (1 - beta1) * g
+                    v[k][j] = beta2 * v[k][j] + (1 - beta2) * g**2
+
+                    m_hat = m[k][j] / (1 - beta1**t)
+                    v_hat = v[k][j] / (1 - beta2**t)
+                    params[k][j] -= lr * m_hat / (np.sqrt(v_hat) + 1e-8)
     
         train_loss = mlp_loss(mlp_forward(params, x_train[check])[0], y_train[check], task)
         val_loss = mlp_loss(mlp_forward(params, x_val)[0], y_val, task)
@@ -607,6 +652,7 @@ def train_mlp(x_train, y_train, x_val, y_val, task, hidden = (64, 64), epochs = 
                 copied_b = b.copy()
 
                 best_params.append([copied_w, copied_b])
+            bad = 0
         else:
             bad += 1
             if bad >= patience:
@@ -641,10 +687,13 @@ def plot_bars_with_ci(labels, means, lows, highs, colors, ylabel, title, filenam
     plt.close()
 
 def balanced(mask, labels, seed):
+
     r = np.random.default_rng(seed)
+
     idx0 = np.flatnonzero(mask & (labels == 0))
     idx1 = np.flatnonzero(mask & (labels == 1))
     k = min(len(idx0), len(idx1))
+
     return np.concatenate([r.choice(idx0, k, replace = False), r.choice(idx1, k, replace = False)])
 
 
@@ -654,8 +703,10 @@ def question1(data, split):
 
     base = episodes[episodes[:, 1] == 0]
     ours = episodes[episodes[:, 1] == 1]
+
     base = base[np.argsort(base[:, 0])]
     ours = ours[np.argsort(ours[:, 0])]
+
     base_moves, ours_moves = base[:, 2], ours[:, 2]
     diffs = base_moves - ours_moves
 
@@ -667,6 +718,7 @@ def question1(data, split):
     for name, moves_, scans_, costs_ in [('Baseline B', base_moves, base[:, 3], base[:, 4]), ('Our B', ours_moves, ours[:, 3], ours[:, 4])]:
 
         app_report(f'{name}: moves {mean_and_erros(moves_)[0]:.1f} ± {mean_and_erros(moves_)[1]:.1f}, ' f'median {np.median(moves_):.0f}, scans {mean_and_erros(scans_)[0]:.1f}, ' f'cost {mean_and_erros(costs_)[0]:.1f} ± {mean_and_erros(costs_)[1]:.1f}')
+    
     app_report(f'Paired difference (Baseline - Ours) in moves: {diffs.mean():.1f} ± {mean_and_erros(diffs)[1]:.1f}, ' f'sign-flip p = {p_value:.4f}')
     app_report(f'Our B shorter on {np.mean(diffs > 0) * 100:.1f}% of ships, tied {np.mean(diffs == 0) * 100:.1f}%, ' f'longer {np.mean(diffs < 0) * 100:.1f}%')
 
@@ -786,10 +838,10 @@ def question1(data, split):
 
     app_report(f'\n PCA on {tr_m.sum()} training maps: first 2 components explain '
         f'{pca_g["explained"][:2].sum() * 100:.1f}% (global map, 900 dims), '
-        f'{pca_e["explained"][:2].sum() * 100:.1f}% (egocentric map, {E.shape[1]} dims); '
+        f'{pca_e["explained"][:2].sum() * 100:.1f}% (egocentric map, {e.shape[1]} dims); '
         f'50 components explain {pca_g["explained"][:50].sum() * 100:.1f}% / {pca_e["explained"][:50].sum() * 100:.1f}%')
 
-    fig, axes = plt.subplots(1, 3, figsize=(16, 5.2))
+    f, axes = plt.subplots(1, 3, figsize = (16, 5.2))
     plot_rng = np.random.default_rng(1)
     show = plot_rng.choice(np.flatnonzero(te_m), size = min(2500, te_m.sum()), replace = False)
 
@@ -827,7 +879,7 @@ def question1(data, split):
     plt.savefig(os.path.join(OUTPUT_FOLDER, 'q1_pca_explained_variance.png'), dpi = 200)
     plt.close()
 
-    size = 2 * EGO_RADIUS + 1
+    size = 2 * RADIUS + 1
 
     mean_ego = []
 
@@ -844,32 +896,32 @@ def question1(data, split):
     v_max = max(mean_ego[0].max(), mean_ego[1].max())
 
     for a_x, k in zip(axes[:2], (0, 1)):
-        im = a_x.imshow(mean_ego[k], cmap = 'Blues', vmin = 0, v_max = v_max, extent = [-EGO_RADIUS - 0.5, EGO_RADIUS + 0.5, EGO_RADIUS + 0.5, -EGO_RADIUS - 0.5])
+
+        im = a_x.imshow(mean_ego[k], cmap = 'Blues', vmin = 0, vmax = v_max, extent = [-RADIUS - 0.5, RADIUS + 0.5, RADIUS + 0.5, -RADIUS - 0.5])
+        
         a_x.set_title(f'{BOT_NAMES[k]}: average belief around the bot')
         a_x.set_xlabel('column offset from bot')
         a_x.set_ylabel('row offset from bot')
-        plt.colorbar(im, a_x = a_x, fraction = 0.046)
+        
+        plt.colorbar(im, ax = a_x, fraction = 0.046)
     
     diff_map = mean_ego[1] - mean_ego[0]
     limit = np.abs(diff_map).max()
 
-    im = axes[2].imshow(diff_map, cmap = 'RdBu_r', vmin =- limit, v_max = limit, extent = [-EGO_RADIUS - 0.5, EGO_RADIUS + 0.5, EGO_RADIUS + 0.5, -EGO_RADIUS - 0.5])
+    im = axes[2].imshow(diff_map, cmap = 'RdBu_r', vmin =- limit, vmax = limit, extent = [-RADIUS - 0.5, RADIUS + 0.5, RADIUS + 0.5, -RADIUS - 0.5])
     axes[2].set_title('Our B minus Baseline B (red = more for Our B)')
     axes[2].set_xlabel('column offset from bot')
-    plt.colorbar(im, a_x = axes[2], fraction = 0.046)
+    plt.colorbar(im, ax = axes[2], fraction = 0.046)
 
     plt.tight_layout()
     plt.savefig(os.path.join(OUTPUT_FOLDER, 'q1_average_egocentric_maps.png'), dpi = 200)
     plt.close()
 
-    near = (np.abs(np.arange(size) - EGO_RADIUS)[:, None] <= 3) & (np.abs(np.arange(size) - EGO_RADIUS)[None, :] <= 3)
-
-    is_near = (np.abs(np.arange(size) - EGO_RADIUS)[:, None] <= 3) & (np.abs(np.arange(size) - EGO_RADIUS)[None, :] <= 3)
+    is_near = (np.abs(np.arange(size) - RADIUS)[:, None] <= 3) & (np.abs(np.arange(size) - RADIUS)[None, :] <= 3)
 
     app_report(f'Average belief inside the 7x7 window around the bot: Baseline B {mean_ego[0][is_near].sum():.3f}, ' f'Our B {mean_ego[1][is_near].sum():.3f}')
 
     ship = data['ship'] 
-
 
     train1 = balanced(use & np.isin(ship, split['train']), bot, 1)
     val1 = balanced(use & np.isin(ship, split['val']), bot, 2)
@@ -880,12 +932,12 @@ def question1(data, split):
 
     results = []
 
-    def evaluate(name, logits, rows, ship_ids, labels):
+    def evaluate(name, logits, ship_ids, labels):
         
         is_correct = ((logits > 0) == (labels > 0.5)).astype(float)
-        acc, lo, hi = bootstrap_by_ship(is_correct, ship_ids)
-        results.append((name, acc, lo, hi))
-        app_report(f'  {name:<42} test accuracy {acc * 100:5.1f}%  (95% CI {lo * 100:.1f} - {hi * 100:.1f})')
+        acc, low, high = bootstrap_by_ship(is_correct, ship_ids)
+        results.append((name, acc, low, high))
+        app_report(f'  {name:<42} test accuracy {acc * 100:5.1f}%  (95% CI {low * 100:.1f} - {high * 100:.1f})')
         
         return is_correct
     
@@ -910,14 +962,13 @@ def question1(data, split):
     tr_b = balanced(tr_m, map_bot, 4)
     te_b = balanced(te_m, map_bot, 6)
 
-    for name, pca_, M in [('Logistic regression, global map PCA-50', pca_g, g), ('Logistic regression, egocentric map PCA-50', pca_e, E)]:
+    for name, pca_, M in [('Logistic regression, global map PCA-50', pca_g, g), ('Logistic regression, egocentric map PCA-50', pca_e, e)]:
         z = pca_transform(pca_, M)
         z_mean, z_std = standardize_fit(z[tr_b])
 
         z = (z - z_mean) / z_std
         model = train_logistic(z[tr_b], map_bot[tr_b].astype(float))
-        evaluate(name, logistic_logits(model, Z[te_b]), te_b, map_ship[te_b], map_bot[te_b].astype(float))
-    
+        evaluate(name, logistic_logits(model, z[te_b]), te_b, map_ship[te_b], map_bot[te_b].astype(float))    
     app_report('  Logistic regression weights on standardized features (+ means "looks like Our B"):')
     w = model_lr[0]
 
@@ -967,10 +1018,10 @@ def question1(data, split):
         labels_bin = y[test1][is_in_bin]
 
         weights = np.where(labels_bin == 1, 0.5 / max(labels_bin.mean(), 1e-9), 0.5 / max(1 - labels_bin.mean(), 1e-9))
-        acc, lo, hi = bootstrap_by_ship(mlp_correct[is_in_bin] * weights, ship[test1][is_in_bin])
+        acc, low, high = bootstrap_by_ship(mlp_correct[is_in_bin] * weights, ship[test1][is_in_bin])
         
-        bin_acc.append((acc, lo, hi))
-        app_report(f'    entropy {edges[k]:.2f} - {edges[k + 1]:.2f}: {acc * 100:.1f}% 'f'(CI {lo * 100:.1f} - {hi * 100:.1f}), {labels_bin.mean() * 100:.0f}% of these frames are Our B')
+        bin_acc.append((acc, low, high))
+        app_report(f'    entropy {edges[k]:.2f} - {edges[k + 1]:.2f}: {acc * 100:.1f}% 'f'(CI {low * 100:.1f} - {high * 100:.1f}), {labels_bin.mean() * 100:.0f}% of these frames are Our B')
 
     plt.figure(figsize=(9, 5.5))
     centers = (edges[:-1] + edges[1:]) / 2
@@ -990,7 +1041,6 @@ def question1(data, split):
     plt.savefig(os.path.join(OUTPUT_FOLDER, 'q1_accuracy_vs_stage.png'), dpi = 200)
     plt.close()
 
-
     test_ep = use & np.isin(ship, split['test'])
 
     logits_all = mlp_forward(mlp_params, xf[test_ep])[0]
@@ -1005,615 +1055,540 @@ def question1(data, split):
 
 
 def question_2(data, split):
+
     app_report('\nQuestion 2: predicting moves remaining for Our B')
 
     ours = data['bot'] == 1
     feats = data['feats'].astype(float)
-    ship = data['ship']
+    ship = data['ship'] 
     y_all = data['remaining'].astype(float)
 
+
+    train1 = np.flatnonzero(ours & np.isin(ship, split['train']))
+    val1 = np.flatnonzero(ours & np.isin(ship, split['val']))
+    test1 = np.flatnonzero(ours & np.isin(ship, split['test']))
+
+    app_report(f'Our B frames: train {len(train1)}, val {len(val1)}, test {len(test1)} ' f'(from {len(split["train"])} / {len(split["val"])} / {len(split["test"])} ships)')
+
+    x_mean, x_std = standardize_fit(feats[train1])
+    x = (feats - x_mean) / x_std
+    y_mean, y_std = y_all[train1].mean(), y_all[train1].std()
+
+    predictions = {}
+
+    rng = np.random.default_rng(SEED)
+    predictions['Random guess'] = rng.choice(y_all[train1], size = len(test1))
+
+    predictions['Always the average'] = np.full(len(test1), y_mean)
+
+    best_lam, best_mse = None, float('inf')
+    for lamb in [0.01, 0.1, 1, 10, 100, 1000]:
+        
+        w = train_ridge(x[train1], y_all[train1], lamb)
+        mse = np.mean(((x[val1] @ w[:-1] + w[-1]) - y_all[val1])**2)
+        
+        if(mse < best_mse):
+            best_lam, best_mse = lamb, mse
+    w_ridge = train_ridge(x[train1], y_all[train1], best_lam)
+
+    predictions['Ridge regression'] = x[test1] @ w_ridge[:-1] + w_ridge[-1]
+    app_report(f'Ridge regression: best lambda on validation = {best_lam}')
+
+    params, history = train_mlp(x[train1], (y_all[train1] - y_mean) / y_std, x[val1], (y_all[val1] - y_mean) / y_std, 'regression', hidden = (64, 64), epochs = 80, lr = 1e-3, patience = 10, seed = 2)
+
+    model = {'params': params, 'x_mean': x_mean, 'x_std': x_std, 'y_mean': y_mean, 'y_std': y_std}
+    predictions['Neural net (64-64)'] = predict_remaining(model, feats[test1])
+    
+    app_report(f'Neural net trained for {len(history["val"])} epochs ')
+
+
+    app_report('\nTest set (ships never seen in training):')
+    rows = []
+    y_te = y_all[test1]
+
+    for name, pred in predictions.items():
+        se = (pred - y_te) ** 2
+
+        mse, low, high = bootstrap_by_ship(se, ship[test1])
+        mae, mae_low, mae_high = bootstrap_by_ship(np.abs(pred - y_te), ship[test1])
+
+        r2 = 1 - se.sum() / ((y_te - y_te.mean()) ** 2).sum()
+        rows.append((name, mae, mae_low, mae_high))
+        app_report(f'  {name:<22} MSE {mse:8.1f} (CI {low:.0f}-{high:.0f})   RMSE {math.sqrt(mse):5.1f}   'f'MAE {mae:5.1f} (CI {mae_low:.1f} - {mae_high:.1f})   R^2 {r2:+.3f}')
+
+    train_pred = predict_remaining(model, feats[train1])
+
+    app_report(f'  Neural net on TRAIN ships: RMSE {math.sqrt(np.mean((train_pred - y_all[train1]) ** 2)):.1f}, 'f'R^2 {1 - np.sum((train_pred - y_all[train1]) ** 2) / np.sum((y_all[train1] - y_all[train1].mean())**2):+.3f} ' f'(compare with the test numbers above)')
+
+    plot_bars_with_ci([r[0] for r in rows], [r[1] for r in rows], [r[2] for r in rows], [r[3] for r in rows], [COLORS['other'], COLORS['other'], COLORS['Baseline B'], COLORS['Our B']], 'Mean absolute error (moves)', 'Predicting moves remaining for Our B: test-ship error', 'q2_model_comparison.png')
+
+    plt.figure(figsize=(9, 5.5))
+    plt.plot(np.arange(1, len(history['train']) + 1), history['train'], linewidth = 2, label = 'train', color = COLORS['Baseline B'])
+    plt.plot(np.arange(1, len(history['val']) + 1), history['val'], linewidth = 2, label = 'validation', color = COLORS['Our B'])
+
+    plt.xlabel('Epoch')
+    plt.ylabel('MSE (standardized target)')
+    plt.title('Neural net training: train vs validation loss')
+    plt.legend()
+    plt.grid(alpha = 0.3)
+
+    plt.tight_layout()
+    plt.savefig(os.path.join(OUTPUT_FOLDER, 'q2_loss_curves.png'), dpi = 200)
+    plt.close()
+
+
+    pred = predictions['Neural net (64-64)']
+    plt.figure(figsize=(8, 7))
+    show = np.random.default_rng(3).choice(len(test1), size=min(4000, len(test1)), replace=False)
+    plt.scatter(y_te[show], pred[show], s = 5, alpha = 0.25, color = COLORS['other'], edgecolors = 'none', label = 'test states')
+    
+    bins = np.quantile(pred, np.linspace(0, 1, 16))
+    bin_of = np.clip(np.digitize(pred, bins) - 1, 0, 14)
+    mean_pred = [pred[bin_of == k].mean() for k in range(15)]
+    mean_true = [y_te[bin_of == k].mean() for k in range(15)]
+    plt.plot(mean_true, mean_pred, marker = 'o', color = COLORS['Our B'], linewidth = 2, label = 'average actual, grouped by pred iction')
+  
+    top = np.percentile(y_te, 99)
+    plt.plot([0, top], [0, top], color = 'black', linestyle='--', linewidth = 1, label = 'perfect')
+    plt.xlim(0, top)
+    plt.ylim(0, top)
+    plt.xlabel('Actual moves remaining')
+    plt.ylabel('Predicted moves remaining')
+    plt.title('Neural net predictions on test ships')
+    plt.legend()
+    plt.grid(alpha = 0.3)
+
+    plt.tight_layout()
+    plt.savefig(os.path.join(OUTPUT_FOLDER, 'q2_pred_vs_actual.png'), dpi = 200)
+    plt.close()
+
+    app_report('\nLearning curve (neural net, test RMSE vs number of training ships):')
+    train_ships = np.array(sorted(split['train']))
+    lc_rng = np.random.default_rng(4)
+    lc_rng.shuffle(train_ships)
+    sizes, test_rmse, train_rmse = [], [], []
+
+    for frac in [0.05, 0.1, 0.25, 0.5, 1.0]:
+
+        k = max(5, int(frac * len(train_ships)))
+
+        sub = np.flatnonzero(ours & np.isin(ship, train_ships[:k]))
+
+        p_sub, _ = train_mlp(x[sub], (y_all[sub] - y_mean) / y_std, x[val1], (y_all[val1] - y_mean) / y_std, 'regression', epochs = 60, patience = 8, seed = 5)
+        m_sub = {'params': p_sub, 'x_mean': x_mean, 'x_std': x_std, 'y_mean': y_mean, 'y_std': y_std}
+
+        test_rmse.append(math.sqrt(np.mean((predict_remaining(m_sub, feats[test1]) - y_te) ** 2)))
+        train_rmse.append(math.sqrt(np.mean((predict_remaining(m_sub, feats[sub]) - y_all[sub]) ** 2)))
+        sizes.append(k)
+        app_report(f'  {k:4d} ships ({len(sub):6d} frames): train RMSE {train_rmse[-1]:.1f}, test RMSE {test_rmse[-1]:.1f}')
+
+
+    plt.figure(figsize=(9, 5.5))
+    plt.plot(sizes, train_rmse, marker = 'o', linewidth = 2, label = 'train', color = COLORS['Baseline B'])
+    plt.plot(sizes, test_rmse, marker = 's', linewidth = 2, label = 'test (unseen ships)', color = COLORS['Our B'])
+    plt.axhline(math.sqrt(np.mean((y_mean - y_te) ** 2)), color = COLORS['other'], linestyle = '--', label = 'always guess the average')
+
+    plt.xscale('log')
+    plt.xticks(sizes, [str(s) for s in sizes])
+    plt.xlabel('Number of training ships')
+    plt.ylabel('RMSE (moves)')
+    plt.title('Learning curve of the neural net')
+    plt.legend()
+    plt.grid(alpha = 0.3)
+
+    plt.tight_layout()
+    plt.savefig(os.path.join(OUTPUT_FOLDER, 'q2_learning_curve.png'), dpi = 200)
+    plt.close()
+
+    base_mse = np.mean((pred - y_te) ** 2)
+
+    imp_rng = np.random.default_rng(6)
+    importance = []
+
+    for j in range(feats.shape[1]):
+        shuffled = feats[test1].copy()
+        shuffled[:, j] = imp_rng.permutation(shuffled[:, j])
+        importance.append(np.mean((predict_remaining(model, shuffled) - y_te)**2) - base_mse)
+
+    order = np.argsort(importance)
+    plt.figure(figsize = (9, 7))
+    plt.barh(np.arange(len(order)), np.array(importance)[order], color = COLORS['Our B'])
+    plt.yticks(np.arange(len(order)), [FEATURE_NAMES[j] for j in order], fontsize=8)
+    plt.xlabel('Increase in test MSE when this feature is shuffled')
+    plt.title('Permutation importance (neural net)')
+    plt.grid(axis = 'x', alpha = 0.3)
+
+
+    plt.tight_layout()
+    plt.savefig(os.path.join(OUTPUT_FOLDER, 'q2_feature_importance.png'), dpi = 200)
+    plt.close()
+
+
+
+
+    app_report('Most important features (test MSE increase when shuffled):')
+
+    top_indices = order[::-1][:6]
+
+    for j in top_indices:
+        app_report(f'  {FEATURE_NAMES[j]:<34} + {importance[j]:.1f}')
     
 
+    mc_check(data, split, model)
+
+    return model
+
+def predict_remaining(model, raw_feat):
+    x = (raw_feat - model['x_mean']) / model['x_std']
+    return mlp_forward(model['params'], x)[0] * model['y_std'] + model['y_mean']
 
 
+def mc_check(data, split, model):
+    rows = np.flatnonzero((data['bot'][data['map_frame']] == 1) & np.isin(data['ship'][data['map_frame']], split['test']) & (data['remaining'][data['map_frame']] > 0))
 
+    picked = np.random.default_rng(7).choice(rows, size = min(150, len(rows)), replace = False)
 
+    picked = picked[np.argsort(data['ship'][data['map_frame'][picked]])]
 
+    rng = random.Random(SEED + 9)
+    np_rng = np.random.default_rng(SEED + 9)
+    mc_mean, mc_err, observed, predicted, const = [], [], [], [], []
 
+    info = None
+    info_ship = -1
 
+    for k in picked:
+        frame = data['map_frame'][k]
+        s = data['ship'][frame]
+        
+        if(s != info_ship):
+            info = ship_details(data['layouts'][s])
+            info_ship = s
 
+        b = data['global_maps'][k].astype(float)[info['flat']]
+        b /= b.sum()
 
+        pos = info['index'][tuple(data['map_pos'][k])]
 
+        runs = []
+        for t in range(40):
+            lost = int(np_rng.choice(info['n'], p = b))
+            runs.append(simulate_our_b(info, b, pos, lost, rng))
 
+        m, e = mean_and_erros(runs)
+        mc_mean.append(m)
+        mc_err.append(e)
+        observed.append(data['remaining'][frame])
+        predicted.append(predict_remaining(model, data['feats'][frame][None, :].astype(float))[0])
+        const.append(model['y_mean'])
 
-
-
-
-
-
-def get_path_distances(start):
-    if start not in _distance_cache:
-        distances = {start: 0}
-        queue = deque([start])
-
-        while queue:
-            r, c = queue.popleft()
-            for nr, nc in ((r - 1, c), (r + 1, c),
-                           (r, c - 1), (r, c + 1)):
-                if (0 <= nr < GRID_SIZE and 0 <= nc < GRID_SIZE
-                        and grid[nr][nc] != '*'
-                        and (nr, nc) not in distances):
-                    distances[(nr, nc)] = distances[(r, c)] + 1
-                    queue.append((nr, nc))
-        _distance_cache[start] = distances
-
-    return _distance_cache[start]
-
-
-# given two cells this function finds the distance 
-def distance_between_cells(cell1, cell2):
-
-    return get_path_distances(cell1).get(cell2, float('inf'))
-
-
-# given two cells this function finds the euclidean distance 
-def euclidean_distance(cell1, cell2):
-    r1, c1 = cell1
-    r2, c2 = cell2
-
-    return math.sqrt((r2 - r1)**2 + (c2 - c1)**2)
-
-
-def type2_detector(curr_locator_bot):
-    global TOTAL_COST, SCANS
-    TOTAL_COST += COST * 0.5
-    SCANS += 1
-    dist = euclidean_distance(curr_locator_bot, init_lost_bot)
-    ping_prob = math.exp(-A * (dist - 1))
-
-    if random.random() < ping_prob:
-
-        return 'PING'
-    return 'NO PING'
-
-# find the edges of the radius for type 1
-def find_edges(cell):
-    r, c = cell
-    temp = []
-
-    distances = [1, max(1, K // 2), max(1, K - 1)]
-
-    for d in distances:
-        directions = [
-            (0, -d),  # left
-            (0, d),   # right
-            (-d, 0),  # up
-            (d, 0)    # down
-        ]
-
-        for dr, dc in directions:
-            new_r = r + dr
-            new_c = c + dc
-
-            if (0 <= new_r < GRID_SIZE and 0 <= new_c < GRID_SIZE) and (grid[new_r][new_c] != '*'):
-                temp.append((new_r, new_c))
-
-    return temp
-
-# for type2 counting  prob. for cells
-def count_probability(curr_cell, result):
-
-    for cell in cells_to_probs:
-        if (cell == curr_cell):
-            cells_to_probs[cell] = 0
-            continue
-        dis = euclidean_distance(cell, curr_cell)
-        ping_prob = math.exp((0 - A)*(dis - 1))
-        if (result == "PING"):
-            likelihood = ping_prob
+    mc_mean, observed, predicted, const = map(np.array, (mc_mean, observed, predicted, const))
+    app_report(f'\nMonte Carlo check on {len(picked)} test states ({40} re-runs each):')
+    app_report(f'  average re-run result {mc_mean.mean():.1f} vs what actually happened {observed.mean():.1f} ' f'(should match if our fast simulator and belief are right; diff {mean_and_erros(observed - mc_mean)[0]:.1f} ' f'± {mean_and_erros(observed - mc_mean)[1]:.1f})')
+    
+    for name, guess in [('Neural net', predicted), ('Always the average', const), ('The one real outcome', observed)]:
+        rmse = math.sqrt(np.mean((guess - mc_mean) ** 2))
+        
+        if(guess.std() > 0):
+            correlation_matrix = np.corrcoef(guess, mc_mean)
+            corr = correlation_matrix[0, 1]
         else:
-            likelihood = 1 - ping_prob
+            corr = float('nan')
 
-        cells_to_probs[cell] *= likelihood
-        
-    total = sum(cells_to_probs.values())
+        app_report(f'  {name:<22} vs true average: RMSE {rmse:5.1f}, correlation {corr:.3f}')
 
-    for cell in cells_to_probs:
-        cells_to_probs[cell] = cells_to_probs[cell]/total
+    app_report(f'  average 95% half-width of the Monte Carlo means: {np.mean(mc_err):.1f} moves')
+
+    plt.figure(figsize=(8, 7))
+    plt.errorbar(mc_mean, predicted, xerr = mc_err, fmt = 'o', markersize = 4, alpha = 0.6, color = COLORS['Our B'], ecolor = '#cccccc', label = 'test state (x error = Monte Carlo 95% CI)')
     
-# find the nearset cell from the given list in case probability matched for type 2
-def nearest_cell(cell, cells):
-    min_dis = min(
-        distance_between_cells(cell, c)
-        for c in cells
-    )
-    nearest_cells = [
-        c for c in cells
-        if distance_between_cells(cell, c) == min_dis
-    ]
-    return random.choice(nearest_cells)
-
-# calculated scores using 
-
-def calculate_score(curr_cell, candidate, possible_cells):
-
-    inside = 0
-    for cell in possible_cells:
-        r1, c1 = candidate
-        r2, c2 = cell
-        if (abs(r1 - r2) <= K ) and (abs(c1 - c2) <= K):
-            inside += 1
-
-    total = len(possible_cells)
-    outside = total - inside
-
-    if(total == 0):
-        return 0
-
-    if candidate in possible_cells:
-        expected_eliminated = total - (
-            (inside - 1) ** 2 + outside**2
-        ) / total
-    else:
-        expected_eliminated = (2 * inside * outside) / total
-    dist = distance_between_cells(curr_cell, candidate)
-    if math.isinf(dist):
-        return float('-inf')
-    score = expected_eliminated / (dist + 0.5)
-
-    return score
-
-def update_possible(possible_cells, ping):
-    if (ping[0] == 1):
-        
-        return possible_cells & set(ping[1])
+    top = max(mc_mean.max(), predicted.max()) * 1.05
    
-    impossible_cells.update(ping[1])
-    return possible_cells - set(ping[1])
-
-def next_move(cell1, cell2): # gievn current position and position of losted bot, give the best possible next cell
-    r1, c1 = cell1
-    neighbours = []
-    temp = [(r1 - 1, c1), (r1, c1 - 1), (r1, c1 + 1), (r1 + 1, c1)]
-
-
-    for c in temp:
-        r3, c3 = c
-        if(0 <= r3 < GRID_SIZE) and (0 <= c3 < GRID_SIZE) and ((r3, c3) != '*'):
-            neighbours.append((r3, c3))
-
-    closest_cell = min(
-        neighbours,
-        key=lambda cell: abs(cell[0] - cell2[0]) + abs(cell[1] - cell2[1]) + abs(cell[0] - cell2[0]) + abs(cell[1] - cell2[1]),
-        default=None
-    )
-    
-    return closest_cell
-
-
-def run_type2(init_locator_bot):
-    global TOTAL_COST, SCANS, MOVES
-
-    move_history.append({'position': init_locator_bot, 'probabilities': cells_to_probs.copy(), 'result': None})
-    move_history2.append({'position': init_locator_bot, 'probabilities': cells_to_probs.copy(), 'result': None})
-
-
-    while init_locator_bot != init_lost_bot:
-
-        result = type2_detector(init_locator_bot)
-        count_probability(init_locator_bot, result)
-
-        best_prob = max(cells_to_probs.values()) # the max probability
-
-        best_cells = [] # cells having best probability
-        for cell in cells_to_probs:
-            if(cells_to_probs[cell] == best_prob):
-                best_cells.append(cell)
-        best_cell = nearest_cell(init_locator_bot, best_cells) # pick the closest one
-
-        next_best_cell = next_move(init_locator_bot, best_cell)
-
-        # dist = distance_between_cells(init_locator_bot, best_cell)
-
-        TOTAL_COST += COST * 1
-
-        MOVES += 1
-
-        init_locator_bot = next_best_cell
-        move_history.append({'position': init_locator_bot, 'probabilities': cells_to_probs.copy(), 'result': result})
-        move_history2.append({'position': init_locator_bot, 'probabilities': cells_to_probs.copy(), 'result': result})
-
-
-    
-    # the final scan on LostBot's cell that says "found"
-    TOTAL_COST += COST * 0.5
-    SCANS += 1
-
-    return TOTAL_COST
-
-
-# question 6 (movement is free): scan from the cell that is expected to rule out
-# the most possible cells, wherever it is on the ship
-
-# instead of traveling to the cell with high prob, travel to the one which is near and run the detector more than one time in the start so that we can have 
-#  better estimate in the start. ONce we have more data we can travel more, and we can do less detector operation 
-
-def run_type2_improved(init_locator_bot):
-    global TOTAL_COST, SCANS, MOVES
-
-    if(init_locator_bot != init_lost_bot):
-        # initially do two additional readings
-        for i in range(2):
-            result = type2_detector(init_locator_bot)
-            count_probability(init_locator_bot, result)
-    
-    move_history.append({'position': init_locator_bot, 'probabilities': cells_to_probs.copy(), 'result': None})
-    move_history2.append({'position': init_locator_bot, 'probabilities': cells_to_probs.copy(), 'result': None})
-
-    while init_locator_bot != init_lost_bot:
-
-        result = type2_detector(init_locator_bot)
-        count_probability(init_locator_bot, result)
-
-        weighted_prob = {}
-        for cell in cells_to_probs:
-            dis = distance_between_cells(init_locator_bot, cell)
-            weighted_prob[cell] = cells_to_probs[cell] / (dis + 0.5)
-
-        best_prob = max(weighted_prob.values()) # the max weighted probability
-
-        best_cells = [] # cells having best weighted probability
-        for cell in weighted_prob:
-            if(weighted_prob[cell] == best_prob):
-                best_cells.append(cell)
-        best_cell = nearest_cell(init_locator_bot, best_cells) # pick the closest one
-
-        next_best_cell = next_move(init_locator_bot, best_cell)
-        # dist = distance_between_cells(init_locator_bot, best_cell)
-        TOTAL_COST += COST * 1
-        MOVES += 1
-
-        init_locator_bot = next_best_cell
-        move_history.append({'position': init_locator_bot, 'probabilities': cells_to_probs.copy(), 'result': result})
-        move_history2.append({'position': init_locator_bot, 'probabilities': cells_to_probs.copy(), 'result': result})
-    
-    # the final scan on LostBot's cell that says "found"
-    SCANS += 1
-    TOTAL_COST += COST * 0.5
-
-    return TOTAL_COST
-
-def entropy_rows(weights):
-    # for each row: normalise it into probabilities and return its entropy, plus the row total
-    totals = weights.sum(axis=1)
-    safe = np.where(weights > 0, weights, 1)
-    plogp = np.where(weights > 0, weights * np.log(safe), 0).sum(axis=1)
-    safe_totals = np.where(totals > 0, totals, 1)
-    entropy = np.where(totals > 0, np.log(safe_totals) - plogp / safe_totals, 0)
-    return entropy, totals
-
-# intial grid with all open cells
-#  experiments 
-# make a new ship and place LocatorBot and LostBot on two different random open cells
-def new_trial():
-    global grid, init_lost_bot, ship_layout
-
-    grid = setup_grid(GRID_SIZE)
-    ship_layout = [row[:] for row in grid]
-    _distance_cache.clear()
-
-    init_locator_bot, init_lost_bot = random.sample(open_positions(), 2)
-    grid[init_locator_bot[0]][init_locator_bot[1]] = 'b'
-    grid[init_lost_bot[0]][init_lost_bot[1]] = 'l'
-    return init_locator_bot
-
-# reset everything one run needs, run the strategy, and return (total cost, number of scans)
-def run_strategy(strategy, init_locator_bot):
-
-    global TOTAL_COST, SCANS, MOVES
-    global cells_to_probs, impossible_cells
-    global move_history, move_history2
-
-    MOVES = 0
-    TOTAL_COST = 0
-    SCANS = 0
-
-    move_history = []
-    move_history2 = []
-
-    cells_to_probs = initial_probabilities()
-    impossible_cells = set()
-
-    strategy(init_locator_bot)
-
-    return TOTAL_COST, SCANS
-
-# average and 95% error bar of a list of numbers
-def mean_and_error(values):
-    mean = sum(values) / len(values)
-    var = sum((v - mean)**2 for v in values) / (len(values) - 1)
-    return mean, 1.96 * math.sqrt(var / len(values))
-
-def plot_lines(x_values, series, xlabel, ylabel, title, filename, log_x=False):
-    plt.figure(figsize=(9, 5.5))
-    for (label, values), marker in zip(series.items(), ['o', 's', '^']):
-        means = [mean_and_error(v)[0] for v in values]
-        errors = [mean_and_error(v)[1] for v in values]
-        plt.errorbar(x_values, means, yerr=errors, marker=marker, capsize=3, label=label)
-    if log_x:
-        plt.xscale('log')
-    plt.xticks(x_values, [str(x) for x in x_values], rotation=45)
-    plt.xlabel(xlabel)
-    plt.ylabel(ylabel)
-    plt.title(title)
+    plt.plot([0, top], [0, top], color='black', linestyle='--', linewidth=1, label='perfect')
+    plt.xlabel(f'True average moves remaining (mean of {40} re-runs)')
+    plt.ylabel('Neural net prediction')
+    plt.title('Does the model predict the AVERAGE number of moves?')
     plt.legend()
-    plt.grid(True, alpha=0.3)
-    plt.tight_layout()
-    plt.savefig(os.path.join(OUTPUT_FOLDER, filename), dpi=200)
+    plt.grid(alpha = 0.3)
 
+    plt.tight_layout()
+    plt.savefig(os.path.join(OUTPUT_FOLDER, 'q2_monte_carlo_check.png'), dpi = 200)
     plt.close()
 
-def plot_bars(labels, values, ylabel, title, filename):
 
-    plt.figure(figsize=(9, 5.5))
-    means = [mean_and_error(v)[0] for v in values]
-    errors = [mean_and_error(v)[1] for v in values]
-    plt.bar(labels, means, yerr=errors, capsize=4)
-    for i, m in enumerate(means):
-        plt.text(i + 0.25, m, f'{m:.1f}', ha='center', va='bottom')
-    plt.ylabel(ylabel)
-    plt.title(title)
-    plt.grid(axis='y', alpha=0.3)
-    plt.tight_layout()
-    plt.savefig(os.path.join(OUTPUT_FOLDER, filename), dpi=200)
-    plt.close()
+def model_move_values(model, info, b, pos):
+    neighnours = info['neighnours'][pos]
 
-def plot_movement(history, lost_bot, grid, title):
+    features = []
+    probabilities = []
 
-    positions = [step['position'] for step in history]
+    for i in neighnours:
 
-    plt.figure(figsize=(8, 8))
+        p_found = b[i]
+        probabilities.append(p_found)
 
-    # Draw obstacles
-    obstacle_rows = []
-    obstacle_cols = []
+        walk = info['walk'][i]
+        coords = info['c']
 
-    for r in range(GRID_SIZE):
-        for c in range(GRID_SIZE):
-            if grid[r][c] == '*':
-                obstacle_rows.append(r)
-                obstacle_cols.append(c)
+        nz = b > 0
+        entropy = -np.sum(b[nz] * np.log(b[nz]))
 
-    plt.scatter(obstacle_cols, obstacle_rows,
-                color='black', marker='s', label='Obstacles')
+        top10 = np.partition(b, -10)[-10:].sum()
 
-    # Draw movement path
-    rows = [p[0] for p in positions]
-    cols = [p[1] for p in positions]
+        exp_walk = b @ walk
+        std_walk = math.sqrt(max(b @ (walk - exp_walk) ** 2, 0))
 
-    plt.plot(cols, rows, color='blue', marker='o',
-             markersize=4, label='LocatorBot path')
+        center = b @ coords
+        spread = math.sqrt(b @ ((coords - center) ** 2).sum(axis = 1))
+        to_center = math.sqrt(((coords[i] - center) ** 2).sum())
 
-    # Starting position
-    plt.scatter(cols[0], rows[0], color='green',
-                s=150, label='Start')
+        radial = np.bincount(
+            info['radial_bin'][i], weights=  b, minlength = len(RADIAL_EDGES) - 1
+        )
 
-    # LostBot position
-    plt.scatter(lost_bot[1], lost_bot[0], color='red',
-                marker='*', s=250, label='LostBot')
+        basic = [entropy, b.max(), top10, b[i], exp_walk, std_walk, walk[np.argmax(b)], b @ info['euclid'][i], spread, to_center, len(info['neighnours'][i]), info['n'], info['centrality'][i]]
 
-    # Number each move
-    for i, (r, c) in enumerate(positions):
-        plt.text(c + 0.15, r + 0.15, str(i), fontsize=7)
+        features.append(np.concatenate([basic, radial]))
 
-    plt.xlim(-1, GRID_SIZE)
-    plt.ylim(GRID_SIZE, -1)
-    plt.xticks(range(GRID_SIZE))
-    plt.yticks(range(GRID_SIZE))
-    plt.grid(alpha=0.2)
-    plt.xlabel('Column')
-    plt.ylabel('Row')
-    plt.title(title)
+    x = np.array(features)
+
+    remaining = predict_remaining(model, x)
+    probabilities = np.array(probabilities)
+
+    values = 1 + (1 - probabilities) * remaining
+
+    return neighnours, values
+
+
+def model_policy(model):
+
+    def policy(info, b, pos, rng):
+        neighnours, values = model_move_values(model, info, b, pos)
+
+
+        values = values.copy()
+
+        if not hasattr(policy, "recent"):
+            policy.recent = deque(maxlen = 6)
+
+        for i, cell in enumerate(neighnours):
+            if cell in policy.recent:
+                values[i] += 8.0
+
+        best = int(np.argmin(values))
+        chosen = neighnours[best]
+
+        policy.recent.append(pos)
+        
+        return chosen
+
+    return policy
+
+
+def cautious_policy(model, info, b, pos, rng):
+    bot_move = b_choice(info, b, pos, rng)
+    return bot_move
+
+
+def policy(info, b, pos, rng):
+    bot_move = b_choice(info, b, pos, rng)
+    return bot_move
+
+
+def new_ship():
+
+    start = p2.new_trial()
+    lost = p2.init_lost_bot
+
+    layout = []
+    for row in p2.ship_layout:
+
+        row_data = []
+        for cell in row:
+            row_data.append(cell == '*')
+        layout.append(row_data)
+
+    layout_array = np.array(layout)
+    info = ship_details(layout_array)
+
+    return info, info['index'][start], info['index'][lost]
+
+def bonus(model):
+
+    app_report('\nBonus: does the model ever prefer a different move?')
+    random.seed(SEED + 20)
+    rng = random.Random(SEED + 21)
+
+    decisions = [] 
+    ships = []
+
+    for k in range(100):
+        info, pos, lost = new_ship()
+        ships.append((info, lost))
+
+        b = b_start_belief(info, pos, lost, rng)
+        moves = 0
+
+        while (pos != lost) and (moves < MAX_MOVES):
+            b = scan_update(info, b, pos, detector(info, pos, lost, rng))
+            bot_move = b_choice(info, b, pos, rng)
+
+            n, v = model_move_values(model, info, b, pos)
+
+            best = n[int(np.argmin(v))]
+            gain = v[n.index(bot_move)] - v.min()
+
+            decisions.append((k, b.copy(), pos, bot_move, best, gain, len(n)))
+
+            pos = bot_move
+            moves += 1
+
+    gains = []
+    for d in decisions:
+        gains.append(d[5])
+    gains = np.array(gains)
+
+    disagree = []
+    for d in decisions:
+        disagree.append(d[3] != d[4])
+    disagree = np.array(disagree)
+
+    choices = []
+    for d in decisions:
+        choices.append(d[6])
+    choices = np.array(choices)
+
+    app_report(f'{len(decisions)} decisions on {100} fresh ships: the model prefers a different move ' f'{disagree.mean() * 100:.1f}% of the time ' f'({np.mean(choices[disagree] > 1) * 100:.0f}% of those at cells with more than 1 neighbour)')
+
+    if disagree.any():
+        app_report(f'  predicted saving when it disagrees: median {np.median(gains[disagree]):.2f}, ' f'90th percentile {np.percentile(gains[disagree], 90):.2f}, max {gains[disagree].max():.2f} moves')
+
+    check_ids = np.flatnonzero(disagree)
+    check_ids = np.random.default_rng(8).choice(check_ids, size = min(150, len(check_ids)), replace = False)
+
+    np_rng = np.random.default_rng(SEED + 22)
+
+    gain_predicted, gain_actual, err_actual = [], [], []
+
+    for d in check_ids:
+        k, b, pos, bot_move, best, gain, _ = decisions[d]
+        info = ships[k][0]
+        diffs = []
+
+        for r in range(60):
+            lost = int(np_rng.choice(info['n'], p = b))
+            seed = rng.randrange(10 ** 9)
+
+            bot_moves = simulate_our_b(info, b, pos, lost, random.Random(seed), already_scanned = True, first_move = bot_move)
+            model_moves = simulate_our_b(info, b, pos, lost, random.Random(seed), already_scanned = True, first_move = best)
+
+            diffs.append(bot_moves - model_moves)
+
+        m, e = mean_and_erros(diffs)
+        gain_predicted.append(gain)
+        gain_actual.append(m)
+        err_actual.append(e)
+
+    gain_predicted, gain_actual, err_actual = map(np.array, (gain_predicted, gain_actual, err_actual))
+
+    better = np.mean(gain_actual - err_actual > 0)
+    worse = np.mean(gain_actual + err_actual < 0)
+
+    app_report(f'\nRollout check of {len(check_ids)} disagreements ({60} paired re-runs each):')
+    app_report(f'  model predicted it saves {gain_predicted.mean():.2f} moves on average, ' f'it actually saved {mean_and_erros(gain_actual)[0]:.2f} ± {mean_and_erros(gain_actual)[1]:.2f}')
+    app_report(f'  model move clearly better: {better * 100:.1f}%, clearly worse: {worse * 100:.1f}%, 'f'can not tell: {(1 - better - worse) * 100:.1f}%')
+
+    if(len(gain_predicted) > 2):
+        app_report(f'  correlation between predicted and actual saving: {np.corrcoef(gain_predicted, gain_actual)[0, 1]:.3f}')
+    plt.figure(figsize=(8, 6.5))
+    plt.errorbar(gain_predicted, gain_actual, yerr = err_actual, fmt = 'o', markersize = 4, alpha = 0.6, color = COLORS['Our B'], ecolor = '#cccccc', label = 'one disagreement (95% CI)')
+
+    plt.axhline(0, color = 'black', linewidth = 1)
+    top = max(gain_predicted.max(), 1)
+    plt.plot([0, top], [0, top], color = 'black', linestyle = '--', linewidth = 1, label = 'model is exactly right')
+    plt.xlabel("Predicted moves saved by the model's move")
+    plt.ylabel("Actual moves saved (rollouts, > 0 = model's move better)")
+    plt.title('When the model disagrees with Our B, is it right?')
     plt.legend()
+    plt.grid(alpha = 0.3)
 
     plt.tight_layout()
-    plt.savefig(os.path.join(OUTPUT_FOLDER, f"{title.replace(' ', '_')}.png"), dpi=200)
+    plt.savefig(os.path.join(OUTPUT_FOLDER, 'bonus_predicted_vs_actual_gain.png'), dpi = 200)
     plt.close()
+
+    app_report(f'\nFull episodes on {150} more fresh ships (same ship, start and LostBot for every bot):')
+    policies = [('Our B', None), ('Model-guided', model_policy(model)), ('Cautious model-guided', cautious_policy(model))]
     
-def plot_actual_probability(history, lost_bot, title):
+    moves = {}
+    for name, r in policies:
+        moves[name] = []
 
-    probabilities = [
-        step['probabilities'][lost_bot]
-        for step in history
-    ]
+    for t in range(150):
+        info, start, lost = new_ship()
+        seed = rng.randrange(10 ** 9)
 
-    moves = range(len(probabilities))
+        for name, policy in policies:
+            r = random.Random(seed) 
+            b0 = b_start_belief(info, start, lost, r)
+            moves[name].append(simulate_our_b(info, b0, start, lost, r, policy = policy))
+        
+    labels, means, lows, highs = [], [], [], []
+    for name, t in policies:
+        m, e = mean_and_erros(moves[name])
+        labels.append(name)
+        means.append(m)
+        
+        lows.append(m - e)
+        highs.append(m + e)
+        
+        capped = np.sum(np.array(moves[name]) >= MAX_MOVES)
+        app_report(f'  {name:<22} {m:.1f} ± {e:.1f} moves  (hit the {MAX_MOVES}-move cap {capped} times)')
+    
+    for name, t in policies[1:]:
+        d = np.array(moves[name]) - np.array(moves['Our B'])
+        app_report(f'  {name} - Our B: {d.mean():+.1f} ± {mean_and_erros(d)[1]:.1f} moves per episode')
+    plot_bars_with_ci(labels, means, lows, highs, [COLORS['Our B'], COLORS['extra'], COLORS['extra']], 'Average moves to find LostBot', f'Letting the model pick moves ({150} fresh ships)', 'bonus_policy_comparison.png')
 
-    plt.figure(figsize=(9, 5))
-
-    plt.plot(moves, probabilities, marker='o',
-             color='purple')
-
-    plt.xlabel('Move number')
-    plt.ylabel('Probability of actual LostBot position')
-    plt.title(title)
-
-    plt.ylim(0, 1)
-    plt.grid(alpha=0.3)
-    plt.tight_layout()
-    plt.savefig(os.path.join(OUTPUT_FOLDER, f"{title.replace(' ', '_')}.png"), dpi=200)
-    plt.close()
-
-def plot_probability_heatmap(history, move_number, title):
-
-    probabilities = history[move_number]['probabilities']
-
-    probability_grid = np.zeros((GRID_SIZE, GRID_SIZE))
-
-    for (r, c), prob in probabilities.items():
-        probability_grid[r][c] = prob
-
-    plt.figure(figsize=(9, 8))
-
-    plt.imshow(probability_grid, cmap='hot', interpolation='nearest')
-
-    plt.colorbar(label='Probability')
-
-    position = history[move_number]['position']
-
-    plt.scatter(position[1], position[0],
-                color='cyan', marker='x', s=150,
-                label='LocatorBot')
-
-    plt.xlabel('Column')
-    plt.ylabel('Row')
-    plt.title(title)
-    plt.legend()
-    plt.tight_layout()
-    plt.savefig(os.path.join(OUTPUT_FOLDER, f"{title.replace(' ', '_')}.png"), dpi=200)
-    plt.close()
-
-def save_episode_data(episode_id, bot_type, history, total_moves):
-
-    file_name = os.path.join(OUTPUT_FOLDER, "episode_data.csv")
-    file_exists = os.path.isfile(file_name)
-
-    with open(file_name, 'a', newline='') as f:
-
-        writer = csv.DictWriter(f, fieldnames=[
-            'Episode ID',
-            'Bot type',
-            'Ship layout',
-            'Probability map',
-            'LocatorBot position',
-            'Current move',
-            'Total moves in episode',
-            'Remaining moves'
-
-        ])
-
-        if not file_exists:
-            writer.writeheader()
-
-        for move_number, step in enumerate(history):
-            
-            probability_grid = np.zeros((GRID_SIZE, GRID_SIZE))
-
-            for (r, c), prob in step['probabilities'].items():
-                probability_grid[r][c] = prob
-                
-            writer.writerow({
-                "Episode ID": episode_id,
-                "Bot type": bot_type,
-                "Ship layout": json.dumps(ship_layout),
-                "Probability map": json.dumps(probability_grid.tolist()),
-                "LocatorBot position": json.dumps(step['position']),
-                "Current move": move_number,
-                "Total moves in episode": total_moves,
-                "Remaining moves": max(0, total_moves - move_number)
-            })
-
-def find_average_moves():
-
-    b_cost = []
-    b_scans = []
-
-    for A in A_values:
-        costs = []
-        scans = []
-
-        for t in range(NUM_TRIALS_B):
-
-            start = new_trial()
-
-            cost, n_scans = run_strategy(run_type2_improved, start)
-
-            costs.append(cost)
-            scans.append(n_scans)
-
-        b_cost.append(costs)
-        b_scans.append(scans)
-
-        print(f'alpha = {A}: scans Our B {mean_and_error(scans)[0]:.1f}')
 
 if __name__ == "__main__":
 
     start_time = time.perf_counter()
+    if os.path.exists(DATA_FILE) and not REGENERATE:
+        print(f'Loading data from {DATA_FILE}')
+        loaded = np.load(DATA_FILE)
+        data = {key: loaded[key] for key in loaded.files}
+
+    else:
+        print(f'Making data: {SHIPS_NUMBER} ships x 2 bots, alpha = {A}')
+        data = data_generation()
     
-    b_strategies = [('Baseline B', run_type2), ('Our B', run_type2_improved)]
-    b_cost = {name: [] for name, _ in b_strategies}
-    b_scans = {name: [] for name, _ in b_strategies}
+    app_report(f'Data: {len(data["episodes"])} episodes on {len(data["layouts"])} ships ' f'({GRID_SIZE}x{GRID_SIZE}, alpha = {A}), {len(data["feats"])} states, ' f'{len(data["map_frame"])} states with the full map kept')
 
-    for A in A_values:
-        costs = {name: [] for name, _ in b_strategies}
-        scans = {name: [] for name, _ in b_strategies}
+    r = np.random.default_rng(SEED + 1)
+    order = r.permutation(len(data['layouts']))
+    n_train = int(0.7 * len(data['layouts']))
+    n_val = int(0.15 * len(data['layouts']))
 
-        for t in range(NUM_TRIALS_B):
-            start = new_trial()
-            MOVES = 0
-            all_histories = {}
+    split = {'train': order[:n_train].tolist(), 'val': order[n_train:n_train + n_val].tolist(), 'test': order[n_train + n_val:].tolist()}
 
-            for name, strategy in b_strategies:
+    check_gradients()
+    check_simulator()
 
-                cost, n_scans = run_strategy(strategy, start)
 
-                history = move_history.copy()
-                all_histories[name] = history
+    question1(data, split)
+    model = question_2(data, split)
+    bonus(model)
 
-                total_moves = MOVES
 
-                save_episode_data(
-                    episode_id=t + 1,
-                    bot_type=name,
-                    history=history,
-                    total_moves=total_moves
-                )
-
-                costs[name].append(cost)
-                scans[name].append(n_scans)
-
-        for name, _ in b_strategies:
-            b_cost[name].append(costs[name])
-            b_scans[name].append(scans[name])
-
-        print(f'alpha = {A}: '
-              f'cost Baseline B {mean_and_error(costs["Baseline B"])[0]:.1f}, Our B {mean_and_error(costs["Our B"])[0]:.1f} | '
-              f'scans Baseline B {mean_and_error(scans["Baseline B"])[0]:.1f}, Our B {mean_and_error(scans["Our B"])[0]:.1f}, '
-              f'Free-move B {mean_and_error(scans["Free-move B"])[0]:.1f}')
-
-    
     end_time = time.perf_counter()
-
     total_runtime = end_time - start_time
 
-    print("\n----------------------------")
-    print(f"Total runtime: {total_runtime:.2f} seconds")
-    print(f"Total runtime: {total_runtime / 60:.2f} minutes")
-    print("----------------------------")
+    app_report("\n----------------------------")
+    app_report(f"Total runtime: {total_runtime:.2f} seconds")
+    app_report(f"Total runtime: {total_runtime / 60:.2f} minutes")
+    app_report("----------------------------")
+
+    with open(os.path.join(OUTPUT_FOLDER, 'results.txt'), 'w') as f:
+        f.write('\n'.join(results_lines) + '\n')
 
 
-    for name, history in all_histories.items():
-
-        print(f"Plotting {name}")
-
-        plot_movement(
-            history,
-            init_lost_bot,
-            grid,
-            name + " - Movement"
-        )
-
-        plot_actual_probability(
-            history,
-            init_lost_bot,
-            name + " - Actual LostBot Probability"
-        )
-
-        # Show heatmaps at selected moves
-        for move in [0, 5, 10, 15]:
-            if move < len(history):
-                plot_probability_heatmap(
-                    history,
-                    move,
-                    name + f" - Probability at Move {move}"
-                )
