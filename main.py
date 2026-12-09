@@ -333,7 +333,7 @@ def b_start_belief(info, start, lost, rng):
             b = scan_update(info, b, start, detector(info, start, lost, rng))
     return b
 
-def simulate_our_b(info, b, pos, lost, rng, num_ships=200, already_scanned=False, first_move=None, policy=None):
+def simulate_our_b(info, b, pos, lost, rng, num_ships = 200, already_scanned=False, first_move=None, policy=None):
     p2_moves = []
     fast_moves = []
 
@@ -388,6 +388,640 @@ def simulate_our_b(info, b, pos, lost, rng, num_ships=200, already_scanned=False
         f'fast numpy Our B {m2:.1f} ± {e2:.1f} moves'
     )
     
+def mean_and_erros(values):
+    values = list(values)
+
+    mean = sum(values) / len(values)
+    total = 0
+
+    for v in values: 
+
+        difference = v - mean
+        squared_difference = difference ** 2
+        total += squared_difference
+
+    var = total / (len(v) - 1)
+
+    return mean, 1.96 * math.sqrt(var / len(values))
+
+def bootstrap_by_ship(values, ship_array, n_boot = 2000, seed = 0):
+
+    ships, inverse = np.unique(ship_array, return_inverse = True)
+    sums = np.bincount(inverse, weights = values)
+
+
+    counts = np.bincount(inverse).astype(float) 
+    rng = np.random.default_rng(seed)
+
+    pick = rng.integers(0, len(ships), size = (n_boot, len(ships)))
+    boot = sums[pick].sum(axis = 1 ) / counts[pick].sum(axis = 1)
+
+    return values.mean(), np.percentile(boot, 2.5), np.percentile(boot, 97.5)
+
+def standardize_fit(x):
+
+    mean = x.mean(axis = 0)
+    std = x.std(axis = 0)
+
+    std[std < 1e-12] = 1
+
+    return mean, std
+
+
+def pca_fit(x, k):
+    mean = x.mean(axis = 0)
+    xc = x - mean
+
+    cov = xc.T @ xc / (len(x) - 1)
+
+    eigvals, eigvecs = np.linalg.eigh(cov)
+
+    order = np.argsort(eigvals)[::-1]
+    eigvals = np.clip(eigvals[order], 0, None)
+    eigvecs = eigvecs[:, order]
+
+    return {'mean': mean, 'components': eigvecs[:, :k], 'explained': eigvals / eigvals.sum()}
+
+def pca_transform(pca, X):
+    return (X - pca['mean']) @ pca['components']
+
+def train_logistic(x, y, lr = 0.5, iterations = 1500, l2 = 1e-4):
+    n, d = x.shape
+    w = np.zeros(d)
+
+    b = 0.0
+
+    for r in range(iterations):
+
+        p = 1 / (1 + np.exp(-np.clip((x @ w + b), -50, 50)))
+        grad_w = x.T @ (p - y) / n + l2 * w
+
+        grad_b = np.mean(p - y)
+        w -= lr * grad_w
+        b -= lr * grad_b
+    return w, b
+
+def logistic_logits(model, x):
+    w, b = model
+    return x @ w + b
+
+def train_ridge(x, y, lam):
+    x1 = np.hstack([x, np.ones((len(x), 1))])
+
+    penalty = lam * np.eye(x1.shape[1])
+
+    penalty[-1, -1] = 0
+    return np.linalg.solve(x1.t @ x1 + penalty, x1.t @ y)
+
+def mlp_forward(params, x):
+    acts = [x]
+    h = x
+
+    for k, (w, b) in enumerate(params):
+        z = h @ w + b
+        if(k < len(params) - 1):
+            h = np.maximum(z, 0)
+        else:
+            h = z
+
+        acts.append(h)
+
+    return h[:, 0], acts
+
+def mlp_backward(params, acts, grad_out):
+    grads = [None] * len(params)
+    
+    g = grad_out[:, None]
+    indices = range(len(params))
+    reversed_indices = reversed(indices)
+
+    for k in reversed_indices:
+        w, temp = params[k]
+        grads[k] = [acts[k].t @ g, g.sum(axis = 0)]
+        
+        if(k > 0):
+            g = (g @ w.t) * (acts[k] > 0) 
+    return grads
+
+def mlp_loss(out, y, task):
+    if(task == 'regression'):
+        return np.mean((out - y) ** 2)
+    return np.mean(np.logaddexp(0, out) - y * out)
+
+def mlp_loss_gradient(out, y, task):
+    if(task == 'regression'):
+        return 2 * (out - y) / len(y)
+    return ((1 / (1 + np.exp(-np.clip(out, -50, 50)))) - y) / len(y)
+
+def init_mlp(layer_sizes, rng):
+    params = []
+
+    for n_in, n_out in zip(layer_sizes[:-1], layer_sizes[1:]):
+        w = rng.normal(0, math.sqrt(2 / n_in), size = (n_in, n_out))
+        params.append([w, np.zeros(n_out)])
+    return params
+
+def check_gradients():
+
+    rng = np.random.default_rng(0)
+    x = rng.normal(size = (6, 4))
+    worst = 0
+
+    for task, y in [('regression', rng.normal(size = 6)), ('classification', (rng.random(6) > 0.5).astype(float))]:
+        params = init_mlp([4, 5, 3, 1], rng)
+        out, acts = mlp_forward(params, x)
+        grads = mlp_backward(params, acts, mlp_loss_gradient(out, y, task))
+
+        eps = 1e-6
+
+        for k in range(len(params)):
+            for j in range(2):
+                t = np.nditer(params[k][j], flags = ['multi_index'])
+                for r in t:
+                    idx = t.multi_index
+                    old = params[k][j][idx]
+
+                    params[k][j][idx] = old + eps
+                    up = mlp_loss(mlp_forward(params, x)[0], y, task)
+
+                    params[k][j][idx] = old - eps
+                    down = mlp_loss(mlp_forward(params, X)[0], y, task)
+
+
+                    params[k][j][idx] = old
+                    numeric = (up - down) / (2 * eps)
+
+                    analytic = grads[k][j][idx]
+                    worst = max(worst, abs(numeric - analytic) / max(abs(numeric) + abs(analytic), 1e-8))
+
+
+    app_report(f'Gradient check of our neural net backprop: worst relative error = {worst:.2e}')
+
+def train_mlp(x_train, y_train, x_val, y_val, task, hidden = (64, 64), epochs = 60, lr = 1e-3, batch_size = 256, l2 = 1e-4, patience = 8, seed = 0):
+    
+    rng = np.random.default.rng(seed)
+    params = init_mlp([x_train.shape[1], *hidden, 1], rng)
+    m = [[np.zeros_like(w), np.zeros_like(b)] for w, b in params]
+    v = [[np.zeros_like(w), np.zeros_like(b)] for w, b in params]
+
+    beta1, beta2, t = 0.9, 0.999, 0
+
+    history = {'train': [], 'val': []}
+    best_val, best_params, bad = float('inf'), None, 0
+
+    n = len(x_train)
+    check = rng.choice(n, size = min(n, 20000), replace = False)
+
+    for e in range(epochs):
+        order = rng.permutation(n)
+
+        for start in range(0, n, batch_size):
+            idx = order[start:start + batch_size]
+            out, acts = mlp_forward(params, x_train[idx])
+            grads = mlp_backward(params, acts, mlp_loss_gradient(out, y_train[idx], task))
+            t += 1
+
+            for k in range(len(params)):
+                for j in range(2):
+                    g = grads[k][j]
+                    if(j == 0):
+                        g = g + (l2 * params[k][j])
+
+                        m[k][j] = beta1 * m[k][j] + (1 - beta1) * g
+                        v[k][j] = beta2 * v[k][j] + (1 - beta2) * g**2
+                        m_hat = m[k][j] / (1 - beta1**t)
+                        v_hat = v[k][j] / (1 - beta2**t)
+                        params[k][j] -= lr * m_hat / (np.sqrt(v_hat) + 1e-8)
+    
+        train_loss = mlp_loss(mlp_forward(params, x_train[check])[0], y_train[check], task)
+        val_loss = mlp_loss(mlp_forward(params, x_val)[0], y_val, task)
+        history['train'].append(train_loss)
+        history['val'].append(val_loss)
+
+        if(val_loss < best_val - 1e-6):
+            best_val = val_loss
+            best_params = []
+
+            for w, b in params:
+                copied_w = w.copy()
+                copied_b = b.copy()
+
+                best_params.append([copied_w, copied_b])
+        else:
+            bad += 1
+            if bad >= patience:
+                break
+        
+    return best_params, history
+
+
+def plot_bars_with_ci(labels, means, lows, highs, colors, ylabel, title, filename, hline = None, hline_label = None):
+    
+    plt.figure(figsize = (9, 5.5))
+    x = np.arange(len(labels))
+
+    errors = [np.array(means) - np.array(lows), np.array(highs) - np.array(means)]
+
+    plt.bar(x, means, yerr = errors, capsize = 4, color = colors, width = 0.6)
+
+    for i, mval in enumerate(means):
+        plt.text(i, highs[i], f'{mval:.3f}' if mval < 2 else f'{mval:.1f}', ha = 'center', va = 'bottom', fontsize = 9)
+    
+    if hline is not None:
+        plt.axhline(hline, color = 'black', linestyle = '--', linewidth = 1, label = hline_label)
+        plt.legend()
+
+    plt.xticks(x, labels, rotation=15)
+    plt.ylabel(ylabel)
+    plt.title(title)
+    plt.grid(axis = 'y', alpha = 0.3)
+
+    plt.tight_layout()
+    plt.savefig(os.path.join(OUTPUT_FOLDER, filename), dpi = 200)
+    plt.close()
+
+def balanced(mask, labels, seed):
+    r = np.random.default_rng(seed)
+    idx0 = np.flatnonzero(mask & (labels == 0))
+    idx1 = np.flatnonzero(mask & (labels == 1))
+    k = min(len(idx0), len(idx1))
+    return np.concatenate([r.choice(idx0, k, replace = False), r.choice(idx1, k, replace = False)])
+
+
+def question1(data, split):
+    app_report('\n================ Question 1: Baseline B vs Our B ================')
+    episodes = data['episodes']
+
+    base = episodes[episodes[:, 1] == 0]
+    ours = episodes[episodes[:, 1] == 1]
+    base = base[np.argsort(base[:, 0])]
+    ours = ours[np.argsort(ours[:, 0])]
+    base_moves, ours_moves = base[:, 2], ours[:, 2]
+    diffs = base_moves - ours_moves
+
+    rng = np.random.default_rng(SEED)
+    flips = rng.choice([-1, 1], size = (10000, len(diffs)))
+
+    p_value = np.mean(np.abs((flips * diffs).mean(axis = 1)) >= abs(diffs.mean()))
+
+    for name, moves_, scans_, costs_ in [('Baseline B', base_moves, base[:, 3], base[:, 4]), ('Our B', ours_moves, ours[:, 3], ours[:, 4])]:
+
+        app_report(f'{name}: moves {mean_and_erros(moves_)[0]:.1f} ± {mean_and_erros(moves_)[1]:.1f}, ' f'median {np.median(moves_):.0f}, scans {mean_and_erros(scans_)[0]:.1f}, ' f'cost {mean_and_erros(costs_)[0]:.1f} ± {mean_and_erros(costs_)[1]:.1f}')
+    app_report(f'Paired difference (Baseline - Ours) in moves: {diffs.mean():.1f} ± {mean_and_erros(diffs)[1]:.1f}, ' f'sign-flip p = {p_value:.4f}')
+    app_report(f'Our B shorter on {np.mean(diffs > 0) * 100:.1f}% of ships, tied {np.mean(diffs == 0) * 100:.1f}%, ' f'longer {np.mean(diffs < 0) * 100:.1f}%')
+
+    plt.figure(figsize = (9, 5.5))
+    bins = np.linspace(0, np.percentile(np.concatenate([base_moves, ours_moves]), 99), 40)
+
+    for name, moves_ in [('Baseline B', base_moves), ('Our B', ours_moves)]:
+        plt.hist(moves_, bins = bins, histtype='step', linewidth = 2, color = COLORS[name], label = f'{name} (mean {moves_.mean():.1f})')
+
+    plt.xlabel('Moves to find LostBot ')
+    plt.ylabel('Num of episodes')
+    plt.title(f'Episode lengths, {len(base_moves)} ships, alpha = {A}')
+    plt.legend()
+    plt.grid(alpha = 0.3)
+
+    plt.tight_layout()
+    plt.savefig(os.path.join(OUTPUT_FOLDER, 'q1_episode_lengths.png'), dpi = 200)
+    plt.close()
+
+    feats = data['feats'].astype(float)
+    bot = data['bot']
+    use = data['move'] > 0  
+    app_report(f'\nFrames: {len(feats)} total, using {use.sum()} (frame 0 removed, it is trivially different)')
+
+
+    d_values = []
+    for j, name in enumerate(FEATURE_NAMES):
+
+        x0 = feats[use & (bot == 0), j]
+        x1 = feats[use & (bot == 1), j]
+        pooled = math.sqrt((x0.var() + x1.var()) / 2)
+        if(pooled > 0):
+            d = (x1.mean() - x0.mean()) / pooled
+        else:
+            d = 0
+
+        d_values.append(d)
+
+    app_report('Feature differences (Cohen\'s d = (Our B - Baseline B) / pooled std):')
+    
+    for j in np.argsort(-np.abs(d_values)):
+
+        x0 = feats[use & (bot == 0), j]
+        x1 = feats[use & (bot == 1), j]
+        app_report(f' {FEATURE_NAMES[j]:<34} Baseline {x0.mean():9.4f}  Ours {x1.mean():9.4f}   d = {d_values[j]:+.3f}')
+
+    order = np.argsort(d_values)
+    plt.figure(figsize = (9, 7))
+
+    y_positions = np.arange(len(order))
+
+    ordered_values = np.array(d_values)[order]
+    bar_colors = []
+
+    for j in order:
+        if(d_values[j] > 0):
+            color = COLORS['Our B']
+        else:
+            color = COLORS['Baseline B']
+        bar_colors.append(color)
+
+    plt.barh(
+        y_positions,
+        ordered_values,
+        color=bar_colors
+    )
+
+    y_positions = np.arange(len(order))
+
+    ordered_feature_names = []
+
+    for j in order:
+
+        feature_name = FEATURE_NAMES[j]
+
+        ordered_feature_names.append(feature_name)
+
+    plt.yticks(
+        y_positions,
+        ordered_feature_names,
+        fontsize=8
+    )
+    plt.axvline(0, color='black', linewidth = 0.8)
+
+    for x_ in (-0.2, 0.2):
+        plt.axvline(x_, color='gray', linewidth = 0.8, linestyle = ':')
+        
+
+    plt.xlabel("Cohen's d  (> 0: larger for Our B,  < 0: larger for Baseline B,  dotted = 'small' effect)")
+    plt.title('How each state feature differs between the two bots')
+    plt.grid(axis = 'x', alpha = 0.3)
+
+    plt.tight_layout()
+    plt.savefig(os.path.join(OUTPUT_FOLDER, 'q1_feature_differences.png'), dpi=200)
+    plt.close()
+
+
+    map_rows = data['map_frame']
+    map_use = data['move'][map_rows] > 0
+    map_rows = map_rows[map_use]
+    map_bot = bot[map_rows]
+    map_ship = data['ship'][map_rows]
+    g = data['global_maps'][map_use].astype(float)
+    e = data['ego_maps'][map_use].astype(float)
+
+
+    tr_m = np.isin(map_ship, split['train'])
+    te_m = np.isin(map_ship, split['test'])
+    va_m = np.isin(map_ship, split['val'])
+
+
+    pca_g = pca_fit(g[tr_m], 50)
+    pca_e = pca_fit(e[tr_m], 50)
+    np.isin(map_ship, split['train'])
+    mean_f, std_f = standardize_fit(feats[use & np.isin(data['ship'], split['train'])])
+    pca_f = pca_fit((feats[map_rows] - mean_f) / std_f, 2)
+
+    app_report(f'\n PCA on {tr_m.sum()} training maps: first 2 components explain '
+        f'{pca_g["explained"][:2].sum() * 100:.1f}% (global map, 900 dims), '
+        f'{pca_e["explained"][:2].sum() * 100:.1f}% (egocentric map, {E.shape[1]} dims); '
+        f'50 components explain {pca_g["explained"][:50].sum() * 100:.1f}% / {pca_e["explained"][:50].sum() * 100:.1f}%')
+
+    fig, axes = plt.subplots(1, 3, figsize=(16, 5.2))
+    plot_rng = np.random.default_rng(1)
+    show = plot_rng.choice(np.flatnonzero(te_m), size = min(2500, te_m.sum()), replace = False)
+
+
+    for ax, (title, Z) in zip(axes, [('Global 30x30 belief map', pca_transform(pca_g, g)[:, :2]), ('Egocentric belief map (bot at center)', pca_transform(pca_e, e)[:, :2]), ('Hand-made features', pca_transform(pca_f, (feats[map_rows] - mean_f) / std_f))]):
+        for bot_id in (0, 1):
+            pick = show[map_bot[show] == bot_id]
+            ax.scatter(Z[pick, 0], Z[pick, 1], s = 6, alpha = 0.4, color = COLORS[BOT_NAMES[bot_id]], label = BOT_NAMES[bot_id], edgecolors = 'none')
+        
+        ax.set_title(title)
+        ax.set_xlabel('PC 1')
+        ax.set_ylabel('PC 2')
+        ax.grid(alpha = 0.3)
+        ax.legend(markerscale = 3)
+    plt.suptitle('Test states projected onto the first 2 principal components')
+
+    plt.tight_layout()
+    plt.savefig(os.path.join(OUTPUT_FOLDER, 'q1_pca_scatter.png'), dpi = 200)
+    plt.close()
+
+    plt.figure(figsize=(9, 5.5))
+
+    for name, pca_, color in [('Global map', pca_g, COLORS['other']), ('Egocentric map', pca_e, COLORS['extra'])]: 
+        plt.plot(np.arange(1, 51), np.cumsum(pca_['explained'][:50]), marker = 'o', markersize = 3, linewidth = 2, label = name, color = color)
+
+
+    plt.xlabel('Number of principal components')
+    plt.ylabel('Fraction of variance explained')
+    plt.title('PCA: how many directions do the belief maps really use?')
+    plt.ylim(0, 1)
+    plt.legend()
+    plt.grid(alpha = 0.3)
+
+    plt.tight_layout()
+    plt.savefig(os.path.join(OUTPUT_FOLDER, 'q1_pca_explained_variance.png'), dpi = 200)
+    plt.close()
+
+    size = 2 * EGO_RADIUS + 1
+
+    mean_ego = []
+
+    for k in (0, 1):
+        selected_e = e[map_bot == k]
+
+        mean_values = selected_e.mean(axis=0)
+
+        mean_matrix = mean_values.reshape(size, size)
+        mean_ego.append(mean_matrix)
+
+    fig, axes = plt.subplots(1, 3, figsize = (16, 5))
+
+    v_max = max(mean_ego[0].max(), mean_ego[1].max())
+
+    for a_x, k in zip(axes[:2], (0, 1)):
+        im = a_x.imshow(mean_ego[k], cmap = 'Blues', vmin = 0, v_max = v_max, extent = [-EGO_RADIUS - 0.5, EGO_RADIUS + 0.5, EGO_RADIUS + 0.5, -EGO_RADIUS - 0.5])
+        a_x.set_title(f'{BOT_NAMES[k]}: average belief around the bot')
+        a_x.set_xlabel('column offset from bot')
+        a_x.set_ylabel('row offset from bot')
+        plt.colorbar(im, a_x = a_x, fraction = 0.046)
+    
+    diff_map = mean_ego[1] - mean_ego[0]
+    limit = np.abs(diff_map).max()
+
+    im = axes[2].imshow(diff_map, cmap = 'RdBu_r', vmin =- limit, v_max = limit, extent = [-EGO_RADIUS - 0.5, EGO_RADIUS + 0.5, EGO_RADIUS + 0.5, -EGO_RADIUS - 0.5])
+    axes[2].set_title('Our B minus Baseline B (red = more for Our B)')
+    axes[2].set_xlabel('column offset from bot')
+    plt.colorbar(im, a_x = axes[2], fraction = 0.046)
+
+    plt.tight_layout()
+    plt.savefig(os.path.join(OUTPUT_FOLDER, 'q1_average_egocentric_maps.png'), dpi = 200)
+    plt.close()
+
+    near = (np.abs(np.arange(size) - EGO_RADIUS)[:, None] <= 3) & (np.abs(np.arange(size) - EGO_RADIUS)[None, :] <= 3)
+
+    is_near = (np.abs(np.arange(size) - EGO_RADIUS)[:, None] <= 3) & (np.abs(np.arange(size) - EGO_RADIUS)[None, :] <= 3)
+
+    app_report(f'Average belief inside the 7x7 window around the bot: Baseline B {mean_ego[0][is_near].sum():.3f}, ' f'Our B {mean_ego[1][is_near].sum():.3f}')
+
+    ship = data['ship'] 
+
+
+    train1 = balanced(use & np.isin(ship, split['train']), bot, 1)
+    val1 = balanced(use & np.isin(ship, split['val']), bot, 2)
+    test1 = balanced(use & np.isin(ship, split['test']), bot, 3)
+
+    xf = (feats - mean_f) / std_f
+    y = bot.astype(float)
+
+    results = []
+
+    def evaluate(name, logits, rows, ship_ids, labels):
+        
+        is_correct = ((logits > 0) == (labels > 0.5)).astype(float)
+        acc, lo, hi = bootstrap_by_ship(is_correct, ship_ids)
+        results.append((name, acc, lo, hi))
+        app_report(f'  {name:<42} test accuracy {acc * 100:5.1f}%  (95% CI {lo * 100:.1f} - {hi * 100:.1f})')
+        
+        return is_correct
+    
+    rng = np.random.default_rng(5)
+
+    train_labels = y[train1]
+    shuffled = rng.permutation(train_labels)
+    app_report(f'\nClassifiers (train {len(train1)} / val {len(val1)} / test {len(test1)} frames, balanced, split by ship):')
+
+    model = train_logistic(xf[train1], shuffled)
+
+    evaluate('Logistic, features, SHUFFLED labels (control)', logistic_logits(model, xf[test1]), test1, ship[test1], y[test1])
+
+    model_lr = train_logistic(xf[train1], y[train1])
+    evaluate('Logistic regression, hand-made features', logistic_logits(model_lr, xf[test1]), test1, ship[test1], y[test1])
+
+    mlp_params, temp = train_mlp(xf[train1], y[train1], xf[val1], y[val1], 'classification', epochs = 40, seed = 1)
+    
+    mlp_logits_te = mlp_forward(mlp_params, xf[test1])[0]
+    mlp_correct = evaluate('Neural net (64-64), hand-made features', mlp_logits_te, test1, ship[test1], y[test1])
+
+    tr_b = balanced(tr_m, map_bot, 4)
+    te_b = balanced(te_m, map_bot, 6)
+
+    for name, pca_, M in [('Logistic regression, global map PCA-50', pca_g, g), ('Logistic regression, egocentric map PCA-50', pca_e, E)]:
+        z = pca_transform(pca_, M)
+        z_mean, z_std = standardize_fit(z[tr_b])
+
+        z = (z - z_mean) / z_std
+        model = train_logistic(z[tr_b], map_bot[tr_b].astype(float))
+        evaluate(name, logistic_logits(model, Z[te_b]), te_b, map_ship[te_b], map_bot[te_b].astype(float))
+    
+    app_report('  Logistic regression weights on standardized features (+ means "looks like Our B"):')
+    w = model_lr[0]
+
+    absolute_weights = np.abs(w)
+    sorted_indices = np.argsort(-absolute_weights)
+    top_indices = sorted_indices[:6]
+
+    for j in top_indices:
+        app_report(f'    {FEATURE_NAMES[j]:<34} {w[j]:+.3f}')
+    
+    names = []
+
+    for r in results:
+        name = r[0]
+        name = name.replace('Logistic regression', 'Logistic')
+        name = name.replace(', ', ',\n')
+        names.append(name)
+
+
+    accuracies = [r[1] for r in results]
+    lower_bounds = [r[2] for r in results]
+    upper_bounds = [r[3] for r in results]
+
+    colors = [COLORS['other']] + [COLORS['extra']] * (len(results) - 1)
+
+    plot_bars_with_ci(
+        names,
+        accuracies,
+        lower_bounds,
+        upper_bounds,
+        colors,
+        'Test accuracy (balanced)',
+        'Which bot made this state? Accuracy on test ships',
+        'q1_classifier_accuracy.png',
+        hline = 0.5,
+        hline_label = 'random guess (50%)'
+    )
+
+    ent = feats[test1, 0]
+    edges = np.quantile(ent, np.linspace(0, 1, 7))
+
+    app_report('  Neural net balanced accuracy by entropy of the belief (low entropy = bot is almost sure):')
+
+    bin_acc = []
+    for k in range(6):
+        is_in_bin = (ent >= edges[k]) & (ent <= edges[k + 1])
+        labels_bin = y[test1][is_in_bin]
+
+        weights = np.where(labels_bin == 1, 0.5 / max(labels_bin.mean(), 1e-9), 0.5 / max(1 - labels_bin.mean(), 1e-9))
+        acc, lo, hi = bootstrap_by_ship(mlp_correct[is_in_bin] * weights, ship[test1][is_in_bin])
+        
+        bin_acc.append((acc, lo, hi))
+        app_report(f'    entropy {edges[k]:.2f} - {edges[k + 1]:.2f}: {acc * 100:.1f}% 'f'(CI {lo * 100:.1f} - {hi * 100:.1f}), {labels_bin.mean() * 100:.0f}% of these frames are Our B')
+
+    plt.figure(figsize=(9, 5.5))
+    centers = (edges[:-1] + edges[1:]) / 2
+    accs = np.array(bin_acc)
+
+    plt.errorbar(centers, accs[:, 0], yerr = [accs[:, 0] - accs[:, 1], accs[:, 2] - accs[:, 0]], marker = 'o', capsize = 3, color = COLORS['extra'], linewidth = 2, label = 'Neural net, hand-made features')    
+
+    plt.axhline(0.5, color = 'black', linestyle = '--', linewidth = 1, label = 'random guess')
+    plt.xlabel('Entropy of the belief (nats)  - high = early in the search, low = almost sure')
+    plt.ylabel('Balanced test accuracy')
+    plt.title('Telling the bots apart at different stages of the search')
+    plt.legend()
+    plt.grid(alpha = 0.3)
+
+
+    plt.tight_layout()
+    plt.savefig(os.path.join(OUTPUT_FOLDER, 'q1_accuracy_vs_stage.png'), dpi = 200)
+    plt.close()
+
+
+    test_ep = use & np.isin(ship, split['test'])
+
+    logits_all = mlp_forward(mlp_params, xf[test_ep])[0]
+    keys = ship[test_ep] * 2 + bot[test_ep]
+
+    uniq, inv = np.unique(keys, return_inverse = True)
+    ep_logit = np.bincount(inv, weights=logits_all) / np.bincount(inv)
+    ep_label = uniq % 2
+    ep_acc = np.mean((ep_logit > 0) == (ep_label == 1))
+    app_report(f'  Whole-episode accuracy (average of the frame logits, {len(uniq)} test episodes): {ep_acc * 100:.1f}%')
+    app_report(f'  For comparison, "the longer episode of the pair is Baseline B": ' f'{(np.mean(diffs > 0) + 0.5 * np.mean(diffs == 0)) * 100:.1f}%')
+
+
+def question_2(data, split):
+    app_report('\nQuestion 2: predicting moves remaining for Our B')
+
+    ours = data['bot'] == 1
+    feats = data['feats'].astype(float)
+    ship = data['ship']
+    y_all = data['remaining'].astype(float)
+
+    
+
+
+
+
+
+
+
+
+
 
 
 
