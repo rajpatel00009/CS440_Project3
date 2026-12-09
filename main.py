@@ -427,9 +427,9 @@ def simulate_our_b(info, b, pos, lost, rng, already_scanned = False, first_move 
                 detector(info, pos, lost, rng)
             )
 
-        if (moves == 0):
-            if first_move is not None:
-                nxt = first_move
+        if (moves == 0) and first_move is not None:
+
+            nxt = first_move
 
         elif policy is not None:
             nxt = policy(info, b, pos, rng)
@@ -492,13 +492,11 @@ def train_logistic(x, y, lr = 0.5, iterations = 1500, l2 = 1e-4):
     for r in range(iterations):
 
         p = 1 / (1 + np.exp(-np.clip((x @ w + b), -50, 50)))
-
         grad_w = x.T @ (p - y) / n + l2 * w
 
         grad_b = np.mean(p - y)
         w -= lr * grad_w
         b -= lr * grad_b
-
     return w, b
 
 def logistic_logits(model, x):
@@ -541,11 +539,9 @@ def mlp_backward(params, act, grad_out):
         
         if(k > 0):
             g = (g @ w.T) * (act[k] > 0)
-
     return grads
 
 def mlp_loss(out, y, task):
-
     if(task == 'regression'):
         return np.mean((out - y) ** 2)
     return np.mean(np.logaddexp(0, out) - y * out)
@@ -687,13 +683,10 @@ def plot_bars_with_ci(labels, means, lows, highs, colors, ylabel, title, filenam
     plt.close()
 
 def balanced(mask, labels, seed):
-
     r = np.random.default_rng(seed)
-
     idx0 = np.flatnonzero(mask & (labels == 0))
     idx1 = np.flatnonzero(mask & (labels == 1))
     k = min(len(idx0), len(idx1))
-
     return np.concatenate([r.choice(idx0, k, replace = False), r.choice(idx1, k, replace = False)])
 
 
@@ -703,10 +696,8 @@ def question1(data, split):
 
     base = episodes[episodes[:, 1] == 0]
     ours = episodes[episodes[:, 1] == 1]
-
     base = base[np.argsort(base[:, 0])]
     ours = ours[np.argsort(ours[:, 0])]
-
     base_moves, ours_moves = base[:, 2], ours[:, 2]
     diffs = base_moves - ours_moves
 
@@ -718,7 +709,6 @@ def question1(data, split):
     for name, moves_, scans_, costs_ in [('Baseline B', base_moves, base[:, 3], base[:, 4]), ('Our B', ours_moves, ours[:, 3], ours[:, 4])]:
 
         app_report(f'{name}: moves {mean_and_erros(moves_)[0]:.1f} ± {mean_and_erros(moves_)[1]:.1f}, ' f'median {np.median(moves_):.0f}, scans {mean_and_erros(scans_)[0]:.1f}, ' f'cost {mean_and_erros(costs_)[0]:.1f} ± {mean_and_erros(costs_)[1]:.1f}')
-    
     app_report(f'Paired difference (Baseline - Ours) in moves: {diffs.mean():.1f} ± {mean_and_erros(diffs)[1]:.1f}, ' f'sign-flip p = {p_value:.4f}')
     app_report(f'Our B shorter on {np.mean(diffs > 0) * 100:.1f}% of ships, tied {np.mean(diffs == 0) * 100:.1f}%, ' f'longer {np.mean(diffs < 0) * 100:.1f}%')
 
@@ -841,7 +831,7 @@ def question1(data, split):
         f'{pca_e["explained"][:2].sum() * 100:.1f}% (egocentric map, {e.shape[1]} dims); '
         f'50 components explain {pca_g["explained"][:50].sum() * 100:.1f}% / {pca_e["explained"][:50].sum() * 100:.1f}%')
 
-    f, axes = plt.subplots(1, 3, figsize = (16, 5.2))
+    fig, axes = plt.subplots(1, 3, figsize = (16, 5.2))
     plot_rng = np.random.default_rng(1)
     show = plot_rng.choice(np.flatnonzero(te_m), size = min(2500, te_m.sum()), replace = False)
 
@@ -917,11 +907,14 @@ def question1(data, split):
     plt.savefig(os.path.join(OUTPUT_FOLDER, 'q1_average_egocentric_maps.png'), dpi = 200)
     plt.close()
 
+    near = (np.abs(np.arange(size) - RADIUS)[:, None] <= 3) & (np.abs(np.arange(size) - RADIUS)[None, :] <= 3)
+
     is_near = (np.abs(np.arange(size) - RADIUS)[:, None] <= 3) & (np.abs(np.arange(size) - RADIUS)[None, :] <= 3)
 
     app_report(f'Average belief inside the 7x7 window around the bot: Baseline B {mean_ego[0][is_near].sum():.3f}, ' f'Our B {mean_ego[1][is_near].sum():.3f}')
 
     ship = data['ship'] 
+
 
     train1 = balanced(use & np.isin(ship, split['train']), bot, 1)
     val1 = balanced(use & np.isin(ship, split['val']), bot, 2)
@@ -932,7 +925,7 @@ def question1(data, split):
 
     results = []
 
-    def evaluate(name, logits, ship_ids, labels):
+    def evaluate(name, logits, rows, ship_ids, labels):
         
         is_correct = ((logits > 0) == (labels > 0.5)).astype(float)
         acc, low, high = bootstrap_by_ship(is_correct, ship_ids)
@@ -1041,6 +1034,7 @@ def question1(data, split):
     plt.savefig(os.path.join(OUTPUT_FOLDER, 'q1_accuracy_vs_stage.png'), dpi = 200)
     plt.close()
 
+
     test_ep = use & np.isin(ship, split['test'])
 
     logits_all = mlp_forward(mlp_params, xf[test_ep])[0]
@@ -1055,7 +1049,6 @@ def question1(data, split):
 
 
 def question_2(data, split):
-
     app_report('\nQuestion 2: predicting moves remaining for Our B')
 
     ours = data['bot'] == 1
@@ -1267,7 +1260,6 @@ def mc_check(data, split, model):
 
         b = data['global_maps'][k].astype(float)[info['flat']]
         b /= b.sum()
-
         pos = info['index'][tuple(data['map_pos'][k])]
 
         runs = []
@@ -1301,9 +1293,7 @@ def mc_check(data, split, model):
 
     plt.figure(figsize=(8, 7))
     plt.errorbar(mc_mean, predicted, xerr = mc_err, fmt = 'o', markersize = 4, alpha = 0.6, color = COLORS['Our B'], ecolor = '#cccccc', label = 'test state (x error = Monte Carlo 95% CI)')
-    
     top = max(mc_mean.max(), predicted.max()) * 1.05
-   
     plt.plot([0, top], [0, top], color='black', linestyle='--', linewidth=1, label='perfect')
     plt.xlabel(f'True average moves remaining (mean of {40} re-runs)')
     plt.ylabel('Neural net prediction')
@@ -1360,6 +1350,13 @@ def model_move_values(model, info, b, pos):
     return neighnours, values
 
 
+
+
+
+
+
+
+
 def model_policy(model):
 
     def policy(info, b, pos, rng):
@@ -1371,10 +1368,11 @@ def model_policy(model):
         if not hasattr(policy, "recent"):
             policy.recent = deque(maxlen = 6)
 
+
         for i, cell in enumerate(neighnours):
+
             if cell in policy.recent:
                 values[i] += 8.0
-
         best = int(np.argmin(values))
         chosen = neighnours[best]
 
@@ -1385,14 +1383,16 @@ def model_policy(model):
     return policy
 
 
-def cautious_policy(model, info, b, pos, rng):
-    bot_move = b_choice(info, b, pos, rng)
-    return bot_move
+def cautious_policy(model):
 
+    def policy(info, b, pos, rng):
 
-def policy(info, b, pos, rng):
-    bot_move = b_choice(info, b, pos, rng)
-    return bot_move
+        bot_move = b_choice(info, b, pos, rng)
+
+        return bot_move
+
+    return policy
+
 
 
 def new_ship():
@@ -1401,6 +1401,7 @@ def new_ship():
     lost = p2.init_lost_bot
 
     layout = []
+
     for row in p2.ship_layout:
 
         row_data = []
