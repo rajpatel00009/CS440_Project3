@@ -1,9 +1,4 @@
-# raj and yug patel creation 
-
-# they present this shitty code 
-
-
-# project 3
+#
 
 import random
 import math
@@ -14,30 +9,10 @@ import time
 import os
 from grid_generator import setup_grid
 import matplotlib
-
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
-
 import project2 as p2
 
-NUM_TRIALS_B = 50   # trials per alpha
-
-# grid = setup_grid(GRID_SIZE)
-# possible_cells = set()
-# impossible_cells = set()
-
-# def open_positions():
-#     return [(r, c) for r in range(GRID_SIZE) for c in range(GRID_SIZE)
-#             if grid[r][c] != '*']
-
-# def initial_probabilities():
-#     cells = open_positions()
-#     return {cell: 1 / len(cells) for cell in cells}
-
-
-# cells_to_probs = initial_probabilities()
-
-_distance_cache = {}
 
 
 GRID_SIZE = 30
@@ -46,7 +21,7 @@ A = 0.2
 p2.A = A
 p2.GRID_SIZE = GRID_SIZE
 
-SHIPS_NUMBER = 100
+SHIPS_NUMBER = 1000
 
 RADIUS = 15
 MAX_MOVES = 1500
@@ -83,7 +58,6 @@ results_lines = []
 
 def app_report(text = ''):
     results_lines.append(text) 
-
 
 
 def ship_details(blocked):
@@ -296,23 +270,23 @@ def data_generation():
                 remaining.append(total - move_number)
                 scans_so_far.append(move_number + extra)
 
-        data = {
-            'feats': np.array(feats),
-            'ship': np.array(ship_ids),
-            'bot': np.array(bots),
-            'move': np.array(move_nums),
-            'total': np.array(totals),
-            'remaining': np.array(remaining),
-            'scans_so_far': np.array(scans_so_far),
-            'global_maps': np.array(global_maps),
-            'ego_maps': np.array(ego_maps),
-            'map_frame': np.array(map_frame),
-            'map_pos': np.array(map_pos),
-            'episodes': np.array(episodes, dtype=float),
-            'layouts': np.array(layouts),
-            'lost': np.array(lost_cells),
-            'start': np.array(start_cells)
-        }
+    data = {
+        'feats': np.array(feats),
+        'ship': np.array(ship_ids),
+        'bot': np.array(bots),
+        'move': np.array(move_nums),
+        'total': np.array(totals),
+        'remaining': np.array(remaining),
+        'scans_so_far': np.array(scans_so_far),
+        'global_maps': np.array(global_maps),
+        'ego_maps': np.array(ego_maps),
+        'map_frame': np.array(map_frame),
+        'map_pos': np.array(map_pos),
+        'episodes': np.array(episodes, dtype=float),
+        'layouts': np.array(layouts),
+        'lost': np.array(lost_cells),
+        'start': np.array(start_cells)
+    }
 
 
     np.savez_compressed(DATA_FILE, **data)
@@ -907,7 +881,6 @@ def question1(data, split):
     plt.savefig(os.path.join(OUTPUT_FOLDER, 'q1_average_egocentric_maps.png'), dpi = 200)
     plt.close()
 
-    near = (np.abs(np.arange(size) - RADIUS)[:, None] <= 3) & (np.abs(np.arange(size) - RADIUS)[None, :] <= 3)
 
     is_near = (np.abs(np.arange(size) - RADIUS)[:, None] <= 3) & (np.abs(np.arange(size) - RADIUS)[None, :] <= 3)
 
@@ -936,13 +909,23 @@ def question1(data, split):
     
     rng = np.random.default_rng(5)
 
-    train_labels = y[train1]
-    shuffled = rng.permutation(train_labels)
+
     app_report(f'\nClassifiers (train {len(train1)} / val {len(val1)} / test {len(test1)} frames, balanced, split by ship):')
 
-    model = train_logistic(xf[train1], shuffled)
 
-    evaluate('Logistic, features, SHUFFLED labels (control)', logistic_logits(model, xf[test1]), test1, ship[test1], y[test1])
+
+    control_acc = []
+
+    for s in range(20):
+        shuffled = np.random.default_rng(100 + s).permutation(y[train1])
+        model = train_logistic(xf[train1], shuffled, iterations = 300)
+        logits = logistic_logits(model, xf[test1])
+        control_acc.append(np.mean((logits > 0) == (y[test1] > 0.5)))
+    
+    control_acc = np.array(control_acc)
+
+    results.append(('Logistic, features, SHUFFLED labels (control, 20 shuffles)', control_acc.mean(), control_acc.min(), control_acc.max()))
+    app_report(f'  Shuffled-label control, 20 shuffles: mean {control_acc.mean() * 100:.1f}%, ' f'range {control_acc.min() * 100:.1f} - {control_acc.max() * 100:.1f}%')
 
     model_lr = train_logistic(xf[train1], y[train1])
     evaluate('Logistic regression, hand-made features', logistic_logits(model_lr, xf[test1]), test1, ship[test1], y[test1])
@@ -1343,42 +1326,32 @@ def model_move_values(model, info, b, pos):
     x = np.array(features)
 
     remaining = predict_remaining(model, x)
-    probabilities = np.array(probabilities)
-
-    values = 1 + (1 - probabilities) * remaining
+    
+    values = 1 + remaining
 
     return neighnours, values
 
 
 
 
-
-
-
-
-
 def model_policy(model):
+
+
+    recent = deque(maxlen = 6)
 
     def policy(info, b, pos, rng):
         neighnours, values = model_move_values(model, info, b, pos)
-
-
         values = values.copy()
-
-        if not hasattr(policy, "recent"):
-            policy.recent = deque(maxlen = 6)
-
 
         for i, cell in enumerate(neighnours):
 
-            if cell in policy.recent:
+            if cell in recent:
                 values[i] += 8.0
-        best = int(np.argmin(values))
-        chosen = neighnours[best]
 
-        policy.recent.append(pos)
-        
+        chosen = neighnours[int(np.argmin(values))]
+        recent.append(pos)
         return chosen
+        
 
     return policy
 
@@ -1388,11 +1361,14 @@ def cautious_policy(model):
     def policy(info, b, pos, rng):
 
         bot_move = b_choice(info, b, pos, rng)
+        neighnours, values = model_move_values(model, info, b, pos)
+        best = int(np.argmin(values))
 
+        if(values[neighnours.index(bot_move)] - values[best] > 2.0):
+            return neighnours[best]
         return bot_move
 
     return policy
-
 
 
 def new_ship():
@@ -1527,8 +1503,9 @@ def bonus(model):
     for t in range(150):
         info, start, lost = new_ship()
         seed = rng.randrange(10 ** 9)
-
-        for name, policy in policies:
+        ship_policies = [('Our B', None), ('Model-guided', model_policy(model)), ('Cautious model-guided', cautious_policy(model))]
+        
+        for name, policy in ship_policies:
             r = random.Random(seed) 
             b0 = b_start_belief(info, start, lost, r)
             moves[name].append(simulate_our_b(info, b0, start, lost, r, policy = policy))
