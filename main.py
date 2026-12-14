@@ -1,5 +1,5 @@
 #
-
+#
 import random
 import math
 import matplotlib.pyplot as plt
@@ -11,7 +11,7 @@ from grid_generator import setup_grid
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
-import project2 as p2
+import project2 as p2 
 
 
 
@@ -1166,6 +1166,7 @@ def question_2(data, split):
 
     plt.xscale('log')
     plt.xticks(sizes, [str(s) for s in sizes])
+    plt.minorticks_off()
     plt.xlabel('Number of training ships')
     plt.ylabel('RMSE (moves)')
     plt.title('Learning curve of the neural net')
